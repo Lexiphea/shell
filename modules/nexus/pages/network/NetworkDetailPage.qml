@@ -7,6 +7,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.controls
+import qs.components.misc
 import qs.services
 import qs.utils
 import qs.modules.nexus.common
@@ -15,6 +16,10 @@ import qs.modules.nexus.common
 // the active network row (settings icon) on NetworkPage.
 PageBase {
     id: root
+
+    readonly property Ref nmcliRef: Ref {
+        service: Nmcli
+    }
 
     readonly property string ssid: nState.selectedNetworkSsid
     readonly property var ap: Nmcli.findNetwork(root.ssid)

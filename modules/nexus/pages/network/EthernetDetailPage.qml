@@ -7,6 +7,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.controls
+import qs.components.misc
 import qs.services
 import qs.modules.nexus.common
 
@@ -14,6 +15,10 @@ import qs.modules.nexus.common
 // ethernet row on NetworkPage.
 PageBase {
     id: root
+
+    readonly property Ref nmcliRef: Ref {
+        service: Nmcli
+    }
 
     readonly property string ifaceName: nState.selectedEthernetInterface
     readonly property Nmcli.EthernetDevice device: Nmcli.ethernetDevices.find(d => d.iface === root.ifaceName) ?? null

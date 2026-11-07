@@ -7,12 +7,17 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.controls
+import qs.components.misc
 import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
 ColumnLayout {
     id: root
+
+    readonly property Ref nmcliRef: Ref {
+        service: Nmcli
+    }
 
     required property NexusState nState
     required property int cappedWidth
