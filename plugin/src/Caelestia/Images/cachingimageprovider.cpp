@@ -6,6 +6,7 @@
 #include <qloggingcategory.h>
 #include <qmutex.h>
 #include <qpainter.h>
+#include <qquickwindow.h>
 #include <qthreadpool.h>
 
 #include <memory>
@@ -49,6 +50,35 @@ using FillMode = CachingImageProvider::FillMode;
 
 DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode);
 
+// Qt's default factory keeps the decoded image after upload (~14 MB for a 1440p wallpaper). This one drops it, and
+// decodes again on the rare second upload (another window, or one whose scene graph was released)
+class CachingTextureFactory final : public QQuickTextureFactory {
+public:
+    CachingTextureFactory(const QImage& image, std::function<QImage()> redecode)
+        : m_image(image)
+        , m_size(image.size())
+        , m_redecode(std::move(redecode)) {}
+
+    [[nodiscard]] QSGTexture* createTexture(QQuickWindow* window) const override {
+        m_mutex.lock();
+        QImage image = std::exchange(m_image, {});
+        m_mutex.unlock();
+        if (image.isNull())
+            image = m_redecode();
+        return window->createTextureFromImage(image, QQuickWindow::TextureCanUseAtlas);
+    }
+
+    [[nodiscard]] QSize textureSize() const override { return m_size; }
+
+    [[nodiscard]] int textureByteCount() const override { return m_size.width() * m_size.height() * 4; }
+
+private:
+    mutable QMutex m_mutex;
+    mutable QImage m_image;
+    const QSize m_size;
+    const std::function<QImage()> m_redecode;
+};
+
 class CachingImageResponse final : public QQuickImageResponse {
 public:
     CachingImageResponse(const QString& id, const QSize& requestedSize, FillMode fillMode);
@@ -68,9 +98,13 @@ private:
 
     std::shared_ptr<Link> m_link = std::make_shared<Link>();
     DecodeResult m_result;
+    std::function<QImage()> m_redecode;
 };
 
-CachingImageResponse::CachingImageResponse(const QString& id, const QSize& requestedSize, FillMode fillMode) {
+CachingImageResponse::CachingImageResponse(const QString& id, const QSize& requestedSize, FillMode fillMode)
+    : m_redecode([=] {
+        return decode(id, requestedSize, fillMode).image;
+    }) {
     m_link->response = this;
     decodePool().start([link = m_link, id, requestedSize, fillMode] {
         DecodeResult result = decode(id, requestedSize, fillMode);
@@ -95,7 +129,7 @@ CachingImageResponse::~CachingImageResponse() {
 }
 
 QQuickTextureFactory* CachingImageResponse::textureFactory() const {
-    return QQuickTextureFactory::textureFactoryForImage(m_result.image);
+    return m_result.image.isNull() ? nullptr : new CachingTextureFactory(m_result.image, m_redecode);
 }
 
 QString CachingImageResponse::errorString() const {
