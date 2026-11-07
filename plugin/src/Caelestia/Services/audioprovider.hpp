@@ -23,6 +23,9 @@ public slots:
 protected:
     virtual void process() = 0;
 
+    // Polls slower while there's nothing to process
+    void setIdle(bool idle);
+
 private:
     QTimer* m_timer = nullptr;
 };

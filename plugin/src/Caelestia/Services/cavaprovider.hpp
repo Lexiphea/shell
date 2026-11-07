@@ -31,6 +31,7 @@ private:
     int m_bars;
     QVector<double> m_values;
     quint64 m_cursor = 0;
+    bool m_settled = false; // Silence has stopped changing the bars
 
     void cleanup();
 };

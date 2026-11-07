@@ -7,6 +7,7 @@
 #include <cava/cavacore.h>
 #include <fftw3.h>
 
+#include <algorithm>
 #include <cstddef>
 
 #include "audiocollector.hpp"
@@ -49,6 +50,19 @@ void CavaProcessor::process() {
 
     // cava keeps its own window and wants only the new samples. With none it still lets the bars fall
     const int count = static_cast<int>(AudioCollector::instance().readNew(m_in, ac::k_bufferSize, m_cursor));
+
+    // Once silence has let the bars fall, more of it changes nothing, so skip cava until sound returns
+    const bool silent = std::all_of(m_in, m_in + count, [](double sample) {
+        return sample == 0.0;
+    });
+    if (silent && m_settled) {
+        return;
+    }
+    if (m_settled) {
+        m_settled = false;
+        setIdle(false);
+    }
+
     cava_execute(m_in, count, m_out, m_plan);
 
     // Apply monstercat filter
@@ -69,6 +83,14 @@ void CavaProcessor::process() {
         values[i] = std::max(values[i], carry);
     }
 
+    // cava can repeat its output when no new samples arrived, so only call it settled once the bars are down
+    if (silent && std::ranges::all_of(values, [](double value) {
+            return value < 1e-3;
+        })) {
+        m_settled = true;
+        setIdle(true);
+    }
+
     // Update values
     if (values != m_values) {
         m_values = std::move(values);
@@ -82,6 +104,8 @@ void CavaProcessor::setBars(int bars) {
     }
 
     m_bars = bars;
+    m_settled = false;
+    setIdle(false);
     cleanup();
     if (m_bars > 0) {
         // cava plans its FFTs with FFTW_MEASURE, which times candidate algorithms for ~0.3s of CPU on every start.

@@ -23,8 +23,12 @@ AudioProcessor::~AudioProcessor() {
 
 void AudioProcessor::init() {
     m_timer = new QTimer(this);
-    m_timer->setInterval(static_cast<int>(ac::k_chunkSize * 1000.0 / ac::k_sampleRate));
+    setIdle(false);
     connect(m_timer, &QTimer::timeout, this, &AudioProcessor::process);
+}
+
+void AudioProcessor::setIdle(bool idle) {
+    m_timer->setInterval(idle ? 100 : static_cast<int>(ac::k_chunkSize * 1000.0 / ac::k_sampleRate));
 }
 
 void AudioProcessor::start() {
