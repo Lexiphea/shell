@@ -21,7 +21,6 @@ Singleton {
     property var savedConnectionSecurity: ({})
     readonly property var savedProfileKeys: new Set([...savedConnectionSsids, ...savedConnections].map(s => s.toLowerCase().trim()))
     property int refCount // Pages showing device details, which are only refreshed on network changes while shown
-    property var physicalInterfaces: ({}) // Interface name -> whether it's a physical NIC, which never changes
     property var pendingConnection: null
     property var wirelessDeviceDetails: null
     property var ethernetDeviceDetails: null
@@ -199,13 +198,7 @@ Singleton {
         // etc.) as type "ethernet" too, so they'd show up here like real
         // connections. A physical NIC always has
         // /sys/class/net/<iface>/device; veth/bridge/tun interfaces
-        // never do, so that's how we tell them apart. Only new names are checked.
-        const unknown = interfaces.filter(iface => !(iface.device in root.physicalInterfaces));
-        if (unknown.length === 0) {
-            applyInterfaces(interfaces.filter(iface => root.physicalInterfaces[iface.device]));
-            return;
-        }
-
+        // never do, so that's how we tell them apart.
         const proc = physicalCheckProc.createObject(root);
         proc.callback = result => {
             if (!result.success) {
@@ -215,13 +208,12 @@ Singleton {
             }
 
             const physicalSet = result.output.trim().split("\n").filter(l => l.length > 0);
-            for (const iface of unknown)
-                root.physicalInterfaces[iface.device] = physicalSet.includes(iface.device);
+            const filtered = interfaces.filter(iface => physicalSet.includes(iface.device));
 
-            applyInterfaces(interfaces.filter(iface => root.physicalInterfaces[iface.device]));
+            applyInterfaces(filtered);
         };
 
-        proc.exec(["sh", "-c", 'test -d /sys/class/net || exit 1; for i do [ -e "/sys/class/net/$i/device" ] && printf "%s\\n" "$i"; done; exit 0', "sh", ...unknown.map(iface => iface.device)]);
+        proc.exec(["sh", "-c", 'test -d /sys/class/net || exit 1; for i do [ -e "/sys/class/net/$i/device" ] && printf "%s\\n" "$i"; done; exit 0', "sh", ...interfaces.map(iface => iface.device)]);
     }
 
     // Sync a list of ethernet devices to the existing device list. Same logic as getNetworks
@@ -420,7 +412,7 @@ Singleton {
         });
     }
 
-    function loadSavedConnections(callback: var, isRetry = false): void {
+    function loadSavedConnections(callback: var): void {
         executeCommand(["-t", "-f", "UUID,TYPE,NAME", "connection", "show"], result => {
             if (!result.success) {
                 root.savedConnections = [];
@@ -434,12 +426,11 @@ Singleton {
             const names = [];
             const wifiUuids = [];
             for (const line of result.output.trim().split("\n")) {
-                const parts = line.split(":");
+                const parts = splitTerse(line);
                 if (parts.length < 3)
                     continue;
 
-                // Only the name can contain colons, which nmcli escapes
-                names.push(parts.slice(2).join(":").replace(/\\(.)/g, "$1"));
+                names.push(parts[2]);
                 if (parts[1] === "802-11-wireless")
                     wifiUuids.push(parts[0]);
             }
@@ -450,13 +441,7 @@ Singleton {
             }
 
             // One call for all Wi-Fi profiles, which nmcli separates with blank lines
-            executeCommand(["-t", "-f", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt", "connection", "show", ...wifiUuids], details => {
-                // nmcli stops at a profile removed since the list was read, so read the list again
-                if (!details.success && !isRetry)
-                    loadSavedConnections(callback, true);
-                else
-                    applySavedConnections(names, details.output, callback);
-            });
+            executeCommand(["-t", "-f", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt", "connection", "show", ...wifiUuids], details => applySavedConnections(names, details.output, callback));
         });
     }
 
