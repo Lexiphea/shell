@@ -45,23 +45,33 @@ Singleton {
         return ["Secrets", "No secrets provided", "802-11-wireless-security.psk", "password", "802.11"].some(s => error.includes(s));
     }
 
+    // Splits a line of nmcli's terse output into its fields, where nmcli escapes ':' and '\' with a backslash
+    function splitTerse(line: string): list<string> {
+        const fields = [""];
+        for (let i = 0; i < line.length; i++) {
+            if (line[i] === "\\" && i + 1 < line.length)
+                fields[fields.length - 1] += line[++i];
+            else if (line[i] === ":")
+                fields.push("");
+            else
+                fields[fields.length - 1] += line[i];
+        }
+        return fields;
+    }
+
     function parseNetworkOutput(output: string): list<var> {
         if (!output || output.length === 0) {
             return [];
         }
 
-        const PLACEHOLDER = "STRINGWHICHHOPEFULLYWONTBEUSED";
-        const rep = new RegExp("\\\\:", "g");
-        const rep2 = new RegExp(PLACEHOLDER, "g");
-
         const allNetworks = output.trim().split("\n").filter(line => line && line.length > 0).map(n => {
-            const net = n.replace(rep, PLACEHOLDER).split(":");
+            const net = splitTerse(n);
             return {
                 active: net[0] === "yes",
                 strength: parseInt(net[1] || "0", 10) || 0,
                 frequency: parseInt(net[2] || "0", 10) || 0,
-                ssid: (net[3]?.replace(rep2, ":") ?? "").trim(),
-                bssid: (net[4]?.replace(rep2, ":") ?? "").trim(),
+                ssid: (net[3] ?? "").trim(),
+                bssid: (net[4] ?? "").trim(),
                 security: (net[5] ?? "").trim()
             };
         }).filter(n => n.ssid && n.ssid.length > 0);
@@ -106,7 +116,7 @@ Singleton {
             return [];
         }
 
-        return output.trim().split("\n").map(line => line.split(":")).filter(parts => parts.length >= 2 && parts[1] === filterType).map(parts => ({
+        return output.trim().split("\n").map(line => splitTerse(line)).filter(parts => parts.length >= 2 && parts[1] === filterType).map(parts => ({
                     device: parts[0] || "",
                     type: parts[1],
                     state: parts[2] || "",
