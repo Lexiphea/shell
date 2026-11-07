@@ -9,6 +9,7 @@ layout(std140, binding = 0) uniform buf {
     vec2 size;
     vec4 radii;
     vec4 color;
+    vec4 subRect;
 };
 
 layout(binding = 1) uniform sampler2D source;
@@ -20,7 +21,7 @@ void main() {
     float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
     float mask = 1.0 - smoothstep(-0.5, 0.5, d);
 
-    vec4 content = texture(source, qt_TexCoord0);
+    vec4 content = texture(source, subRect.xy + qt_TexCoord0 * subRect.zw);
     vec4 blended = content + color * (1.0 - content.a);
     fragColor = blended * mask * qt_Opacity;
 }

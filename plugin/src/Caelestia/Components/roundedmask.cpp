@@ -156,6 +156,12 @@ QSGNode* RoundedMask::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* dat
         material->m_fallback.reset(window()->createTextureFromImage(blank));
     }
     material->m_texture = texture;
+    // An image can be a region of a shared atlas texture, so the shader samples only that region
+    const auto subRect = texture->normalizedTextureSubRect();
+    material->m_subRect[0] = static_cast<float>(subRect.x());
+    material->m_subRect[1] = static_cast<float>(subRect.y());
+    material->m_subRect[2] = static_cast<float>(subRect.width());
+    material->m_subRect[3] = static_cast<float>(subRect.height());
     material->m_size[0] = static_cast<float>(width()) * dpr;
     material->m_size[1] = static_cast<float>(height()) * dpr;
     const auto maxRadius = static_cast<float>(std::min(width(), height()) / 2);
@@ -210,7 +216,7 @@ bool RoundedMaskMaterialShader::updateUniformData(
     Q_UNUSED(oldMaterial);
     auto* const mat = static_cast<RoundedMaskMaterial*>(newMaterial);
     QByteArray* const buf = state.uniformData();
-    Q_ASSERT(buf->size() >= 112);
+    Q_ASSERT(buf->size() >= 128);
 
     if (state.isMatrixDirty()) {
         const QMatrix4x4 m = state.combinedMatrix();
@@ -224,6 +230,7 @@ bool RoundedMaskMaterialShader::updateUniformData(
     std::memcpy(buf->data() + 72, mat->m_size, 8);
     std::memcpy(buf->data() + 80, mat->m_radii, 16);
     std::memcpy(buf->data() + 96, mat->m_color, 16);
+    std::memcpy(buf->data() + 112, mat->m_subRect, 16);
     return true;
 }
 
