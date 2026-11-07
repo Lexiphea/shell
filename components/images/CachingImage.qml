@@ -11,7 +11,7 @@ Image {
     asynchronous: true
     fillMode: Image.PreserveAspectCrop
     // Wait for a size, as each change starts a decode and one without a size decodes the full image
-    source: sourceSize.width > 0 && sourceSize.height > 0 ? IUtils.urlForPath(path, fillMode) : ""
+    source: targetSize.width > 0 && targetSize.height > 0 ? IUtils.urlForPath(path, fillMode) : ""
     // Qt scales this by the screen's pixel ratio itself
     sourceSize: targetSize
 }
