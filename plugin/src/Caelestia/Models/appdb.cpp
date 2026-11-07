@@ -22,6 +22,9 @@ Q_LOGGING_CATEGORY(lcAppDb, "caelestia.appdb", QtInfoMsg)
 
 void initDb(const QSqlDatabase& db) {
     QSqlQuery query(db);
+    // Launches are recorded on the GUI thread, and a full sync per commit takes ~8 ms there; WAL takes ~0.01 ms
+    query.exec(u"PRAGMA journal_mode=WAL"_s);
+    query.exec(u"PRAGMA synchronous=NORMAL"_s);
     query.exec(u"CREATE TABLE IF NOT EXISTS frequencies (id TEXT PRIMARY KEY, frequency INTEGER, last_used INTEGER)"_s);
 
     // Databases from before launch times were tracked
