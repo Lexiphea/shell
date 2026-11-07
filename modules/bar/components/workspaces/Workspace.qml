@@ -70,6 +70,8 @@ Item {
     Component.onCompleted: updateShape()
 
     Behavior on LazyListView.visibleHeight {
+        enabled: root.visible
+
         Anim {}
     }
 

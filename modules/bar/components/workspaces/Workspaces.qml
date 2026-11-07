@@ -236,6 +236,8 @@ ClipRect {
     }
 
     Behavior on implicitHeight {
+        enabled: root.visible
+
         Anim {}
     }
 }
