@@ -21,6 +21,7 @@ Singleton {
     property double ipApiBlockedUntil: 0
     property bool citiesLoaded: false
     property string pendingCoords
+    property string geocodedLocation // The configured city `loc` was looked up for, so reloads don't look it up again
 
     readonly property string icon: cc ? Icons.getWeatherIcon(cc.weatherCode) : "cloud_alert"
     readonly property string description: cc ? getWeatherCondition(cc.weatherCode) : Tr.tr("No weather")
@@ -46,7 +47,7 @@ Singleton {
             if (configLocation.indexOf(",") !== -1 && !isNaN(parseFloat(configLocation.split(",")[0]))) {
                 loc = configLocation;
                 fetchCityFromCoords(configLocation);
-            } else {
+            } else if (configLocation !== geocodedLocation) {
                 fetchCoordsFromCity(configLocation);
             }
         } else if ((!loc || timer.elapsed() > 900) && !ipApiRequestPending && Date.now() >= ipApiBlockedUntil) {
@@ -220,6 +221,7 @@ Singleton {
                 const result = json.results[0];
                 loc = result.latitude + "," + result.longitude;
                 city = fixCityName(result.name);
+                geocodedLocation = cityName;
             } else {
                 loc = "";
                 reload();
@@ -333,6 +335,7 @@ Singleton {
 
     Connections {
         function onWeatherLocationChanged(): void {
+            root.geocodedLocation = "";
             root.reload();
         }
 
