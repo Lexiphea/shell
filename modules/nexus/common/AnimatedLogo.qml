@@ -9,6 +9,7 @@ import qs.services
 Item {
     id: root
 
+    property bool paused // Pauses the looping star animation
     property real blurAmount: 1.0
 
     property real star1Opacity: 0.0
@@ -360,6 +361,7 @@ Item {
 
     SequentialAnimation {
         running: true
+        paused: root.paused
         loops: Animation.Infinite
 
         PauseAnimation {
