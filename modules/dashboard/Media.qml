@@ -15,8 +15,14 @@ Item {
     implicitWidth: Tokens.sizes.dashboard.mediaTabWidth
     implicitHeight: Tokens.sizes.dashboard.mediaTabHeight
 
-    BackgroundShapes {
+    // Rounded on its own, as the dashboard only rounds its tabs while sliding between them
+    ClipRect {
         anchors.fill: parent
+        radius: Tokens.rounding.large
+
+        BackgroundShapes {
+            anchors.fill: parent
+        }
     }
 
     RowLayout {

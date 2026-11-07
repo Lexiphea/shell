@@ -77,6 +77,8 @@ Item {
 
         radius: Tokens.rounding.large
         color: "transparent"
+        // Only neighbouring tabs need the rounded corners, and they are only in view while sliding
+        masked: view.moving || view.contentX !== view.currentItem?.x
 
         Flickable {
             id: view
