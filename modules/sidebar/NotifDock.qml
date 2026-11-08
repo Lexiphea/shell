@@ -89,6 +89,8 @@ Item {
     ClipRect {
         id: clipRect
 
+        masked: root.visible
+
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: title.bottom
