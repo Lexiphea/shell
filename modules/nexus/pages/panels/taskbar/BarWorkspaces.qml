@@ -129,8 +129,15 @@ PageBase {
             text: Tr.tr("Display")
         }
 
-        SelectRow {
+        NavRow {
             first: true
+            icon: "interests"
+            text: Tr.tr("Icon rules")
+            subtext: Tr.tr("Icons for workspaces, special workspaces and windows")
+            onClicked: root.nState.openSubPage(14)
+        }
+
+        SelectRow {
             label: Tr.tr("Workspaces")
             subtext: Tr.tr("How each workspace is drawn")
             menuItems: root.displayItems

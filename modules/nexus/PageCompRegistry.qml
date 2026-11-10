@@ -141,6 +141,11 @@ QtObject {
                 Component {
                     LockPanel {}
                 }
+
+                // Workspaces sub-page
+                Component {
+                    BarIconRules {}
+                }
             }
         },
         Component {

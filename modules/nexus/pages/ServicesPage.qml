@@ -153,6 +153,33 @@ PageBase {
             onSelected: item => GlobalConfig.services.defaultPlayer = item.text
         }
 
+        // Player names
+        SectionHeader {
+            text: Tr.tr("Player names")
+        }
+
+        ObjectListEditor {
+            list: GlobalConfig.services.playerAliases
+            // TRANSLATORS: identity is the name a media player reports about itself
+            fields: [
+                {
+                    key: "from",
+                    label: Tr.tr("Player identity"),
+                    icon: "music_note"
+                },
+                {
+                    key: "to",
+                    label: Tr.tr("Shown as"),
+                    icon: "label"
+                }
+            ]
+            newItem: ({
+                    from: "",
+                    to: ""
+                })
+            addLabel: Tr.tr("Rename a player")
+        }
+
         // Input increments
         SectionHeader {
             text: Tr.tr("Input increments")
