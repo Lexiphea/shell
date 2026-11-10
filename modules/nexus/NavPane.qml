@@ -15,7 +15,18 @@ ColumnLayout {
 
     spacing: Tokens.spacing.large
 
+    function openResult(entry: var): void {
+        // Copied into a JS array: the list stored in the index converts to an empty list<int>
+        root.nState.navigate(entry.page, [...entry.subPages]);
+        searchBar.clear();
+        searchBar.focus = false;
+    }
+
     SearchBar {
+        id: searchBar
+
+        readonly property list<var> results: SearchIndex.search(text)
+
         Layout.fillWidth: true
 
         placeholderText: Tr.tr("Search settings")
@@ -28,13 +39,30 @@ ColumnLayout {
         clearIcon.font: Tokens.font.icon.medium
         clearIcon.padding: Tokens.padding.extraSmall
 
+        Keys.onEscapePressed: clear()
+        onAccepted: {
+            if (results.length > 0)
+                root.openResult(results[0]);
+        }
+
         Behavior on bg.border.color {
             CAnim {}
         }
     }
 
+    SearchResults {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.topMargin: -topMargin
+        Layout.bottomMargin: -bottomMargin
+        visible: searchBar.text.trim() !== ""
+        results: searchBar.results
+        onActivated: entry => root.openResult(entry)
+    }
+
     NavLocations {
         Layout.fillWidth: true
+        visible: searchBar.text.trim() === ""
         Layout.fillHeight: true
         Layout.topMargin: -topMargin
         Layout.bottomMargin: -bottomMargin

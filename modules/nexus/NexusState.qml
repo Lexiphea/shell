@@ -37,5 +37,23 @@ QtObject {
         subPageIdxStack.pop();
     }
 
+    // Opens a page and then the given stack of sub-pages, e.g. from a search result
+    function navigate(page: int, subPages: list<int>): void {
+        if (page !== currentPageIdx) {
+            // The new page opens subPageIdxStack once it loads
+            currentPageIdx = page;
+            subPageIdxStack = subPages;
+            return;
+        }
+
+        if (subPageIdxStack.length === subPages.length && subPageIdxStack.every((p, i) => p === subPages[i]))
+            return;
+
+        while (subPageIdxStack.length > 0)
+            closeSubPage();
+        for (const p of subPages)
+            openSubPage(p);
+    }
+
     onCurrentPageIdxChanged: subPageIdxStack.length = 0
 }
