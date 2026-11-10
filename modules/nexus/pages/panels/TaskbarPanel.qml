@@ -8,6 +8,18 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
+    // Every entry type the bar can render, in its default order
+    readonly property var entryNames: ({
+            logo: Tr.tr("Logo"),
+            workspaces: Tr.tr("Workspaces"),
+            spacer: Tr.tr("Spacer"),
+            activeWindow: Tr.tr("Active window"),
+            tray: Tr.tr("Tray"),
+            clock: Tr.tr("Clock"),
+            statusIcons: Tr.tr("Status icons"),
+            power: Tr.tr("Power button")
+        })
+
     title: Tr.tr("Taskbar")
     isSubPage: true
 
@@ -49,6 +61,47 @@ PageBase {
             onMoved: v => GlobalConfig.bar.dragThreshold = v
         }
 
+        // Layout
+        SectionHeader {
+            text: Tr.tr("Layout")
+        }
+
+        ListEditor {
+            function labelFor(item: var): string {
+                return root.entryNames[item.id] ?? item.id;
+            }
+
+            function toggledFor(item: var): bool {
+                return item.enabled;
+            }
+
+            z: 1
+            first: true
+            values: Config.bar.entries.values
+            onItemMoved: (from, to) => GlobalConfig.bar.entries.move(from, to)
+            onItemRemoved: index => GlobalConfig.bar.entries.remove(index)
+            onItemToggled: (index, checked) => GlobalConfig.bar.entries.at(index).enabled = checked
+        }
+
+        DialogSelectButton {
+            rootParent: root.flickable
+            icon: "add"
+            label: Tr.tr("Add entry")
+            header: Tr.tr("Add new entry")
+            acceptLabel: Tr.trCtx("Add", "button")
+
+            // Spacers can repeat; everything else only makes sense once
+            model: Object.keys(root.entryNames).filter(k => k === "spacer" || !Config.bar.entries.values.some(e => e.id === k)).map(k => ({
+                        id: k,
+                        label: root.entryNames[k]
+                    }))
+
+            onAccepted: GlobalConfig.bar.entries.insert({
+                id: selectedItem,
+                enabled: true
+            })
+        }
+
         // Components
         SectionHeader {
             text: Tr.tr("Components")
@@ -58,7 +111,7 @@ PageBase {
             first: true
             icon: "workspaces"
             text: Tr.tr("Workspaces")
-            subtext: Tr.tr("Indicators, window icons")
+            subtext: Tr.tr("Indicators, labels, window icons")
             onClicked: root.nState.openSubPage(6)
         }
 

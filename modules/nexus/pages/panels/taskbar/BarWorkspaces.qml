@@ -3,10 +3,43 @@ pragma ComponentBehavior: Bound
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.components.controls
 import qs.modules.nexus.common
 
 PageBase {
     id: root
+
+    // Ordered to match config::BarWorkspaceDisplay
+    readonly property list<MenuItem> displayItems: [
+        MenuItem {
+            text: Tr.trCtx("Shapes", "workspace display")
+            value: BarWorkspaceDisplay.Shapes
+        },
+        MenuItem {
+            text: Tr.trCtx("Text", "workspace display")
+            value: BarWorkspaceDisplay.Text
+        },
+        MenuItem {
+            text: Tr.trCtx("Icons", "workspace display")
+            value: BarWorkspaceDisplay.Icons
+        }
+    ]
+
+    // Ordered to match config::BarWorkspaceCapitalisation
+    readonly property list<MenuItem> capitalisationItems: [
+        MenuItem {
+            text: Tr.trCtx("As named", "workspace capitalisation")
+            value: BarWorkspaceCapitalisation.Preserve
+        },
+        MenuItem {
+            text: Tr.trCtx("Uppercase", "workspace capitalisation")
+            value: BarWorkspaceCapitalisation.Upper
+        },
+        MenuItem {
+            text: Tr.trCtx("Lowercase", "workspace capitalisation")
+            value: BarWorkspaceCapitalisation.Lower
+        }
+    ]
 
     title: Tr.tr("Workspaces")
     isSubPage: true
@@ -16,6 +49,12 @@ PageBase {
         anchors.top: parent.top
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
+
+        // General
+        SectionHeader {
+            first: true
+            text: Tr.tr("General")
+        }
 
         StepperRow {
             first: true
@@ -83,6 +122,64 @@ PageBase {
             to: 20
             stepSize: 1
             onMoved: v => GlobalConfig.bar.workspaces.maxWindowIcons = v
+        }
+
+        // Display
+        SectionHeader {
+            text: Tr.tr("Display")
+        }
+
+        SelectRow {
+            first: true
+            label: Tr.tr("Workspaces")
+            subtext: Tr.tr("How each workspace is drawn")
+            menuItems: root.displayItems
+            active: root.displayItems[Config.bar.workspaces.displayType]
+            onSelected: item => GlobalConfig.bar.workspaces.displayType = item.value
+        }
+
+        SelectRow {
+            last: Config.bar.workspaces.displayType !== BarWorkspaceDisplay.Text
+            label: Tr.tr("Special workspaces")
+            subtext: Tr.tr("How scratchpads and other special workspaces are drawn")
+            menuItems: root.displayItems
+            active: root.displayItems[Config.bar.workspaces.specialDisplayType]
+            onSelected: item => GlobalConfig.bar.workspaces.specialDisplayType = item.value
+        }
+
+        // Labels only apply to the text display; empty labels fall back to the workspace name
+        TextFieldRow {
+            visible: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
+            label: Tr.tr("Label")
+            supportingText: Tr.tr("Shown for every workspace; leave empty to show its name")
+            value: GlobalConfig.bar.workspaces.label
+            onEdited: text => GlobalConfig.bar.workspaces.label = text
+        }
+
+        TextFieldRow {
+            visible: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
+            label: Tr.tr("Occupied label")
+            supportingText: Tr.tr("Shown for workspaces with windows")
+            value: GlobalConfig.bar.workspaces.occupiedLabel
+            onEdited: text => GlobalConfig.bar.workspaces.occupiedLabel = text
+        }
+
+        TextFieldRow {
+            visible: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
+            label: Tr.tr("Active label")
+            supportingText: Tr.tr("Shown for the focused workspace")
+            value: GlobalConfig.bar.workspaces.activeLabel
+            onEdited: text => GlobalConfig.bar.workspaces.activeLabel = text
+        }
+
+        SelectRow {
+            visible: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
+            last: true
+            label: Tr.tr("Name capitalisation")
+            subtext: Tr.tr("Applies when a workspace shows its name")
+            menuItems: root.capitalisationItems
+            active: root.capitalisationItems[Config.bar.workspaces.capitalisation]
+            onSelected: item => GlobalConfig.bar.workspaces.capitalisation = item.value
         }
     }
 }
