@@ -13,6 +13,28 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
+    function status(enabled: bool): string {
+        return enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status");
+    }
+
+    // The empty and "caelestia" values are presets; anything else is a custom icon name or path
+    property bool customLogo: !["", "caelestia"].includes(GlobalConfig.general.logo)
+
+    readonly property list<MenuItem> logoItems: [
+        MenuItem {
+            text: Tr.tr("Distribution")
+            value: ""
+        },
+        MenuItem {
+            text: Tr.tr("Caelestia")
+            value: "caelestia"
+        },
+        MenuItem {
+            text: Tr.trCtx("Custom", "system logo")
+            value: "custom"
+        }
+    ]
+
     title: Tr.tr("Wallpaper & style")
 
     ColumnLayout {
@@ -93,48 +115,186 @@ PageBase {
             onClicked: root.nState.openSubPage(1) // Wallpaper page
         }
 
-        ToggleRow {
-            first: true
-            text: Tr.tr("Display wallpaper")
-            checked: Config.background.wallpaperEnabled
-            onToggled: GlobalConfig.background.wallpaperEnabled = checked
-        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Tokens.spacing.extraSmall / 2
 
-        ToggleRow {
-            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+            // Wallpaper
+            SectionHeader {
+                first: true
+                text: Tr.tr("Wallpaper")
+            }
 
-            text: Tr.tr("Transparency")
-            checked: Colours.transparency.enabled
-            onToggled: GlobalConfig.appearance.transparency.enabled = checked
-        }
+            ToggleRow {
+                first: true
+                text: Tr.tr("Display wallpaper")
+                checked: Config.background.wallpaperEnabled
+                onToggled: GlobalConfig.background.wallpaperEnabled = checked
+            }
 
-        SliderRow {
-            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+            TextFieldRow {
+                last: true
+                label: Tr.tr("Wallpaper folder")
+                icon: "folder"
+                value: GlobalConfig.paths.wallpaperDir
+                onEdited: text => {
+                    if (text.trim())
+                        GlobalConfig.paths.wallpaperDir = text.trim();
+                }
+            }
 
-            visible: Colours.transparency.enabled
-            icon: "opacity"
-            label: Tr.tr("Base opacity")
-            value: GlobalConfig.appearance.transparency.base
-            onMoved: v => GlobalConfig.appearance.transparency.base = v
-        }
+            // Colours
+            SectionHeader {
+                text: Tr.tr("Colours")
+            }
 
-        SliderRow {
-            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+            ToggleRow {
+                first: true
+                text: Tr.tr("Dark theme")
+                checked: !Colours.light
+                onToggled: Colours.setMode(checked ? "dark" : "light")
+            }
 
-            visible: Colours.transparency.enabled
-            icon: "layers"
-            label: Tr.tr("Layer opacity")
-            value: GlobalConfig.appearance.transparency.layers
-            onMoved: v => GlobalConfig.appearance.transparency.layers = v
-        }
+            ToggleRow {
+                last: !Colours.transparency.enabled
+                text: Tr.tr("Transparency")
+                checked: Colours.transparency.enabled
+                onToggled: GlobalConfig.appearance.transparency.enabled = checked
+            }
 
-        ToggleRow {
-            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+            SliderRow {
+                visible: Colours.transparency.enabled
+                icon: "opacity"
+                label: Tr.tr("Base opacity")
+                value: GlobalConfig.appearance.transparency.base
+                onMoved: v => GlobalConfig.appearance.transparency.base = v
+            }
 
-            last: true
-            text: Tr.tr("Dark theme")
-            checked: !Colours.light
-            onToggled: Colours.setMode(checked ? "dark" : "light")
+            SliderRow {
+                visible: Colours.transparency.enabled
+                last: true
+                icon: "layers"
+                label: Tr.tr("Layer opacity")
+                value: GlobalConfig.appearance.transparency.layers
+                onMoved: v => GlobalConfig.appearance.transparency.layers = v
+            }
+
+            // Layout
+            SectionHeader {
+                text: Tr.tr("Layout")
+            }
+
+            SliderRow {
+                first: true
+                icon: "rounded_corner"
+                label: Tr.tr("Corner rounding")
+                from: 0
+                to: 2
+                value: GlobalConfig.appearance.rounding.scale
+                onMoved: v => GlobalConfig.appearance.rounding.scale = v
+            }
+
+            SliderRow {
+                icon: "space_bar"
+                label: Tr.tr("Spacing")
+                from: 0
+                to: 2
+                value: GlobalConfig.appearance.spacing.scale
+                onMoved: v => GlobalConfig.appearance.spacing.scale = v
+            }
+
+            SliderRow {
+                icon: "padding"
+                label: Tr.tr("Padding")
+                from: 0.5
+                to: 2
+                value: GlobalConfig.appearance.padding.scale
+                onMoved: v => GlobalConfig.appearance.padding.scale = v
+            }
+
+            SliderRow {
+                last: true
+                icon: "animation"
+                label: Tr.tr("Panel stretch when animating")
+                from: 0
+                to: 2
+                value: GlobalConfig.appearance.deformScale
+                onMoved: v => GlobalConfig.appearance.deformScale = v
+            }
+
+            // Screen border
+            SectionHeader {
+                text: Tr.tr("Screen border")
+            }
+
+            StepperRow {
+                first: true
+                label: Tr.tr("Thickness")
+                subtext: Tr.tr("Width of the frame around the screen edges")
+                value: GlobalConfig.border.thickness
+                from: 0
+                to: 50
+                onMoved: v => GlobalConfig.border.thickness = v
+            }
+
+            StepperRow {
+                last: true
+                label: Tr.tr("Rounding")
+                subtext: Tr.tr("Radius of the inner corners of the frame")
+                value: GlobalConfig.border.rounding
+                from: 0
+                to: 100
+                onMoved: v => GlobalConfig.border.rounding = v
+            }
+
+            // Logo
+            SectionHeader {
+                text: Tr.tr("Logo")
+            }
+
+            SelectRow {
+                first: true
+                last: !root.customLogo
+                label: Tr.tr("System logo")
+                subtext: Tr.tr("Shown in the taskbar and on the lock screen")
+                menuItems: root.logoItems
+                active: root.logoItems.find(i => i.value === (root.customLogo ? "custom" : GlobalConfig.general.logo))
+                onSelected: item => {
+                    root.customLogo = item.value === "custom";
+                    if (!root.customLogo)
+                        GlobalConfig.general.logo = item.value;
+                }
+            }
+
+            TextFieldRow {
+                visible: root.customLogo
+                last: true
+                label: Tr.tr("Icon name or image path")
+                icon: "image"
+                value: root.customLogo ? GlobalConfig.general.logo : ""
+                onEdited: text => GlobalConfig.general.logo = text.trim()
+            }
+
+            // Desktop
+            SectionHeader {
+                text: Tr.tr("Desktop")
+            }
+
+            NavRow {
+                first: true
+                icon: "schedule"
+                text: Tr.tr("Desktop clock")
+                subtext: root.status(Config.background.desktopClock.enabled)
+                onClicked: root.nState.openSubPage(3)
+            }
+
+            NavRow {
+                last: true
+                icon: "graphic_eq"
+                text: Tr.tr("Audio visualiser")
+                subtext: root.status(Config.background.visualiser.enabled)
+                onClicked: root.nState.openSubPage(4)
+            }
         }
     }
 }

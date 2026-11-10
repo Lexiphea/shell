@@ -29,6 +29,12 @@ QtObject {
                 Component {
                     WallpaperCategory {}
                 }
+                Component {
+                    DesktopClockPage {}
+                }
+                Component {
+                    VisualiserPage {}
+                }
             }
         },
 
