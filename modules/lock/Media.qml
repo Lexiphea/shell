@@ -56,6 +56,7 @@ ClipRect {
             Layout.fillWidth: true
             animate: true
             text: (Players.active?.trackTitle ?? Tr.tr("Nothing playing")) || Tr.tr("Unknown track")
+            maximumLineCount: 1 // titles can contain newlines (e.g. tweet text), which defeat elide
             color: Colours.palette.m3primary
             horizontalAlignment: Text.AlignHCenter
             font: Tokens.font.title.medium

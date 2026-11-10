@@ -31,6 +31,7 @@ ColumnLayout {
     StyledText {
         Layout.fillWidth: true
         text: Players.active?.trackTitle ?? ""
+        maximumLineCount: 1 // titles can contain newlines (e.g. tweet text), which defeat elide
         font: Tokens.font.title.large
         elide: Text.ElideRight
         animate: true

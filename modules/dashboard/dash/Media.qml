@@ -81,6 +81,7 @@ Item {
         animate: true
         horizontalAlignment: Text.AlignHCenter
         text: (Players.active?.trackTitle ?? Tr.tr("No media")) || Tr.tr("Unknown title")
+        maximumLineCount: 1 // titles can contain newlines (e.g. tweet text), which defeat elide
         color: Colours.palette.m3primary
         font: Tokens.font.title.small
 

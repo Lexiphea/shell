@@ -14,11 +14,13 @@ Item {
     id: root
 
     required property NotifData notif
+    // The edge fades only show while the actions overflow, so skip both offscreen textures when they fit
+    readonly property bool overflowing: flickable.contentWidth > flickable.width
 
     Layout.fillWidth: true
     implicitHeight: flickable.contentHeight
 
-    layer.enabled: true
+    layer.enabled: overflowing
     layer.smooth: true
     layer.effect: Mask {
         maskSource: gradientMask
@@ -28,7 +30,7 @@ Item {
         id: gradientMask
 
         anchors.fill: parent
-        layer.enabled: true
+        layer.enabled: root.overflowing
         visible: false
 
         Rectangle {

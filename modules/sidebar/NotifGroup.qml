@@ -62,6 +62,8 @@ StyledRect {
     color: Colours.layer(Colours.palette.m3surfaceContainer, 2)
 
     Behavior on implicitHeight {
+        enabled: root.visible
+
         Anim {}
     }
 
