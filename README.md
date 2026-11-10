@@ -116,7 +116,8 @@ with `=`, e.g. `=pi`.
 
 ## Configuring
 
-Options go in `~/.config/caelestia/shell.json`, which you create yourself. Only add the options you want to
+Most options can be changed from the settings app (`caelestia shell nexus open`), which saves them to
+`~/.local/state/caelestia/shell.json`. You can also edit that file by hand. Only add the options you want to
 change; anything omitted uses its default. Every option and its default is defined in
 [`plugin/src/Caelestia/Config`](plugin/src/Caelestia/Config).
 

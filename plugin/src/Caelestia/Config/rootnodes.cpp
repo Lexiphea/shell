@@ -80,7 +80,7 @@ TokensRoot::TokensRoot(const QString& path, TokensRoot* fallback, QObject* paren
     qCDebug(lcConfig) << "Created tokens root for" << path;
 }
 
-SETTINGS_SINGLETON_IMPL(ConfigSingleton, ConfigRoot, configDir(), monitorConfigDir(), u"shell.json"_s,
+SETTINGS_SINGLETON_IMPL(ConfigSingleton, ConfigRoot, shellConfigDir(), monitorConfigDir(), u"shell.json"_s,
     detail::Handler<detail::ConfigKind::Shell>)
 SETTINGS_SINGLETON_IMPL(TokensSingleton, TokensRoot, configDir(), monitorConfigDir(), u"shell-tokens.json"_s,
     detail::Handler<detail::ConfigKind::Tokens>)

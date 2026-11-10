@@ -47,12 +47,15 @@ in {
       settings = mkOption {
         type = types.attrsOf types.anything;
         default = {};
-        description = "Caelestia shell settings";
+        description = ''
+          Caelestia shell settings, written to $XDG_STATE_HOME/caelestia/shell.json.
+          Setting this makes the file read-only, so changes made in the settings app can't be saved.
+        '';
       };
       extraConfig = mkOption {
         type = types.str;
         default = "";
-        description = "Caelestia shell extra configs written to shell.json";
+        description = "Caelestia shell extra configs written to $XDG_STATE_HOME/caelestia/shell.json";
       };
       cli = {
         enable = mkEnableOption "Enable Caelestia CLI";
@@ -78,6 +81,21 @@ in {
   config = let
     cli = cfg.cli.package;
     shell = cfg.package;
+
+    mkConfig = c:
+      lib.pipe (
+        if c.extraConfig != ""
+        then c.extraConfig
+        else "{}"
+      ) [
+        builtins.fromJSON
+        (lib.recursiveUpdate c.settings)
+        builtins.toJSON
+      ];
+    shouldGenerate = c: c.extraConfig != "" || c.settings != {};
+
+    # The settings app writes shell.json, so it lives with the shell's state rather than its config
+    shellConfigPath = "${config.xdg.stateHome}/caelestia/shell.json";
   in
     lib.mkIf cfg.enable {
       systemd.user.services.caelestia = lib.mkIf cfg.systemd.enable {
@@ -85,8 +103,8 @@ in {
           Description = "Caelestia Shell Service";
           After = [cfg.systemd.target];
           PartOf = [cfg.systemd.target];
-          X-Restart-Triggers = lib.mkIf (cfg.settings != {}) [
-            "${config.xdg.configFile."caelestia/shell.json".source}"
+          X-Restart-Triggers = lib.mkIf (shouldGenerate cfg) [
+            "${config.home.file.${shellConfigPath}.source}"
           ];
         };
 
@@ -112,25 +130,12 @@ in {
         };
       };
 
-      xdg.configFile = let
-        mkConfig = c:
-          lib.pipe (
-            if c.extraConfig != ""
-            then c.extraConfig
-            else "{}"
-          ) [
-            builtins.fromJSON
-            (lib.recursiveUpdate c.settings)
-            builtins.toJSON
-          ];
-        shouldGenerate = c: c.extraConfig != "" || c.settings != {};
-      in {
-        "caelestia/shell.json" = lib.mkIf (shouldGenerate cfg) {
-          text = mkConfig cfg;
-        };
-        "caelestia/cli.json" = lib.mkIf (shouldGenerate cfg.cli) {
-          text = mkConfig cfg.cli;
-        };
+      home.file.${shellConfigPath} = lib.mkIf (shouldGenerate cfg) {
+        text = mkConfig cfg;
+      };
+
+      xdg.configFile."caelestia/cli.json" = lib.mkIf (shouldGenerate cfg.cli) {
+        text = mkConfig cfg.cli;
       };
 
       home.packages = [shell] ++ lib.optional cfg.cli.enable cli;

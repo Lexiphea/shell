@@ -16,4 +16,8 @@ QString monitorConfigDir() {
     return configDir() + u"/monitors"_s;
 }
 
+QString shellConfigDir() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + u"/caelestia"_s;
+}
+
 } // namespace caelestia::shell::config

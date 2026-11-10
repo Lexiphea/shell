@@ -31,6 +31,7 @@ Q_DECLARE_LOGGING_CATEGORY(lcConfig)
 
 QString configDir();
 QString monitorConfigDir();
+QString shellConfigDir(); // shell.json is managed by the settings app, so it lives with the shell's state
 
 class ListEntry : public settings::ObjectNode {
     CONFIG_NODE(ListEntry, settings::ObjectNode)
