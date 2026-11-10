@@ -88,11 +88,23 @@ PageBase {
         }
 
         ToggleRow {
-            last: true
             text: Tr.tr("Enable dangerous actions")
             subtext: Tr.tr("Allow actions that shut down or log out")
             checked: GlobalConfig.launcher.enableDangerousActions
             onToggled: GlobalConfig.launcher.enableDangerousActions = checked
+        }
+
+        TextFieldRow {
+            last: true
+            label: Tr.tr("Field search prefix")
+            icon: "manage_search"
+            // TRANSLATORS: %1 is the prefix, e.g. @; the c and t after it are literal letters, leave them
+            supportingText: Tr.tr("Add a letter to search one field, e.g. %1c for categories or %1t for terminal apps").arg(GlobalConfig.launcher.specialPrefix)
+            value: GlobalConfig.launcher.specialPrefix
+            onEdited: text => {
+                if (text.trim())
+                    GlobalConfig.launcher.specialPrefix = text.trim();
+            }
         }
     }
 }

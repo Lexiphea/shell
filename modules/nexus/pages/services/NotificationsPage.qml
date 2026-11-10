@@ -77,6 +77,13 @@ PageBase {
             onToggled: GlobalConfig.notifs.openExpanded = checked
         }
 
+        ToggleRow {
+            text: Tr.tr("Click to run action")
+            subtext: Tr.tr("Clicking a notification with a single action runs it")
+            checked: GlobalConfig.notifs.actionOnClick
+            onToggled: GlobalConfig.notifs.actionOnClick = checked
+        }
+
         StepperRow {
             label: Tr.tr("Default timeout")
             // TRANSLATORS: ms is the millisecond unit, leave it untranslated
@@ -100,6 +107,32 @@ PageBase {
         }
 
         // Toasts
+        // Gestures
+        SectionHeader {
+            text: Tr.tr("Gestures")
+        }
+
+        SliderRow {
+            first: true
+            icon: "swipe"
+            label: Tr.tr("Swipe distance to dismiss")
+            from: 0.1
+            to: 0.9
+            value: GlobalConfig.notifs.clearThreshold
+            onMoved: v => GlobalConfig.notifs.clearThreshold = v
+        }
+
+        StepperRow {
+            last: true
+            label: Tr.tr("Drag distance to expand")
+            subtext: Tr.tr("Pixels dragged vertically to expand or collapse")
+            value: GlobalConfig.notifs.expandThreshold
+            from: 5
+            to: 100
+            stepSize: 5
+            onMoved: v => GlobalConfig.notifs.expandThreshold = v
+        }
+
         SectionHeader {
             text: Tr.tr("Toasts")
         }

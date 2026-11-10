@@ -134,6 +134,14 @@ PageBase {
             onSelected: item => Lyrics.preferredBackend = root.lyricsItems.indexOf(item)
         }
 
+        TextFieldRow {
+            label: Tr.tr("Lyrics folder")
+            icon: "lyrics"
+            supportingText: Tr.tr("Where the local backend looks for .lrc files")
+            value: GlobalConfig.paths.lyricsDir
+            onEdited: text => GlobalConfig.paths.lyricsDir = text.trim()
+        }
+
         SelectRow {
             last: true
             label: Tr.tr("Default player")
