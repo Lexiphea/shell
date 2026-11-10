@@ -64,7 +64,6 @@ PageBase {
             value: Config.bar.workspaces.shown
             from: 1
             to: 20
-            stepSize: 1
             onMoved: v => GlobalConfig.bar.workspaces.shown = v
         }
 
@@ -118,9 +117,7 @@ PageBase {
             // TRANSLATORS: maximum number of window icons shown per workspace
             label: Tr.trCtx("Max window icons", "bar workspaces")
             value: Config.bar.workspaces.maxWindowIcons
-            from: 0
             to: 20
-            stepSize: 1
             onMoved: v => GlobalConfig.bar.workspaces.maxWindowIcons = v
         }
 

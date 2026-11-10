@@ -55,7 +55,6 @@ PageBase {
             label: Tr.tr("Drag threshold")
             subtext: Tr.tr("Pixels dragged before the bar reveals")
             value: Config.bar.dragThreshold
-            from: 0
             to: 200
             stepSize: 5
             onMoved: v => GlobalConfig.bar.dragThreshold = v

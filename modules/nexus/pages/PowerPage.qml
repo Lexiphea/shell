@@ -93,9 +93,7 @@ PageBase {
             label: Tr.tr("Hibernate at")
             subtext: Tr.tr("Battery percentage that hibernates the system")
             value: GlobalConfig.general.battery.criticalLevel
-            from: 0
             to: 50
-            stepSize: 1
             onMoved: v => GlobalConfig.general.battery.criticalLevel = Math.round(v)
         }
 

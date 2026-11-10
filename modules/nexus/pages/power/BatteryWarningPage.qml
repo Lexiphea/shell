@@ -33,7 +33,6 @@ PageBase {
             value: root.warning?.level ?? 0
             from: 1
             to: 100
-            stepSize: 1
             onMoved: v => root.warning.level = Math.round(v)
         }
 

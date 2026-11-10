@@ -53,8 +53,7 @@ Singleton {
             connected: false,
             state: "disconnected",
             reason: "",
-            authUrl: "",
-            server: ""
+            authUrl: ""
         };
     }
 
@@ -123,8 +122,6 @@ Singleton {
         const entry = GlobalConfig.utilities.vpn.provider.at(index);
         if (!entry)
             return;
-        if (!entry.id)
-            entry.id = root.generateId();
         entry.name = data.name;
         for (const key of root.optionalKeys) {
             if (data[key].length > 0)
@@ -207,14 +204,6 @@ Singleton {
             if (backendState === "Running") {
                 status.connected = true;
                 status.state = "connected";
-                const peers = data.Peer || {};
-                for (const key in peers) {
-                    const peer = peers[key];
-                    if (peer && peer.ExitNode) {
-                        status.server = (peer.DNSName || peer.HostName || "").replace(/\.$/, "");
-                        break;
-                    }
-                }
             } else if (backendState === "Starting") {
                 status.state = "connecting";
             } else if (backendState === "NeedsLogin" || backendState === "NeedsMachineAuth") {
@@ -236,9 +225,6 @@ Singleton {
             if (data.management?.connected && data.signal?.connected) {
                 status.connected = true;
                 status.state = "connected";
-                const url = data.management?.url || data.management?.URL || "";
-                if (url)
-                    status.server = url.replace(/^https?:\/\//, "").replace(/:\d+$/, "");
             } else if (data.management?.error) {
                 const error = data.management.error;
                 status.state = error.includes("auth") || error.includes("login") ? "needs-auth" : "error";
@@ -279,15 +265,6 @@ Singleton {
         return status;
     }
 
-    function parseWarpServer(output: string): string {
-        for (const line of output.split("\n")) {
-            const match = line.match(/Endpoint[^\d]*([\d.]+)/i);
-            if (match)
-                return match[1];
-        }
-        return "";
-    }
-
     function extractAuthUrl(text: string): string {
         const match = text.match(/(https?:\/\/[^\s]+)/);
         return match ? match[1] : "";
@@ -298,21 +275,8 @@ Singleton {
             connected: false,
             state: "needs-auth",
             reason: Tr.mark("Authentication required"),
-            authUrl: authUrl,
-            server: ""
+            authUrl: authUrl
         };
-    }
-
-    function migrateProviders(): void {
-        const legacySelection = GlobalConfig.utilities.vpn.selectedProvider;
-        for (const entry of GlobalConfig.utilities.vpn.provider.values) {
-            if (!entry.id)
-                entry.id = root.generateId();
-            if (entry.id === legacySelection)
-                entry.enabled = true;
-        }
-        if (legacySelection)
-            GlobalConfig.utilities.vpn.selectedProvider = "";
     }
 
     function emitStatusToast(provider: var, statusObject: var): void {
@@ -340,10 +304,7 @@ Singleton {
     onProviderConfigsChanged: root.syncProviders()
     onConnectedChanged: GlobalConfig.utilities.vpn.enabled = connected
 
-    Component.onCompleted: {
-        root.migrateProviders();
-        root.syncProviders();
-    }
+    Component.onCompleted: root.syncProviders()
 
     onRefCountChanged: {
         if (refCount === 1)
@@ -373,8 +334,6 @@ Singleton {
         statusCmd: ["warp-cli", "status"]
         parse: output => root.parseWarpStatus(output)
         registerCmd: ["warp-cli", "registration", "new"]
-        serverCmd: ["warp-cli", "tunnel", "stats"]
-        parseServer: output => root.parseWarpServer(output)
     }
 
     Adapter {
@@ -460,11 +419,7 @@ Singleton {
         property bool autoConnectPending: GlobalConfig.utilities.vpn.enabled && isSelected
         property var pendingUpdate: null
         property bool deleteAfterDisconnect: false
-        property double connectedSince: 0
-        property string bytesIn: ""
-        property string bytesOut: ""
         property int pingMs: -1
-        property string serverLocation: ""
 
         readonly property var active: {
             const adapter = root.adapters.find(value => value.name === provider.name) ?? null;
@@ -479,9 +434,7 @@ Singleton {
                 parse: (adapter ? adapter.parse : null) || (output => root.parseInterfaceStatus(output, iface)),
                 service: adapter ? adapter.service : `${provider.name}d`,
                 connectHint: adapter ? adapter.connectHint : null,
-                registerCmd: adapter ? adapter.registerCmd : null,
-                serverCmd: adapter ? adapter.serverCmd : null,
-                parseServer: adapter ? adapter.parseServer : null
+                registerCmd: adapter ? adapter.registerCmd : null
             };
         }
 
@@ -574,35 +527,11 @@ Singleton {
             }
         }
 
-        property Process statsProcess: Process {
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    const values = text.trim().split("\n").map(value => parseInt(value.trim(), 10)).filter(value => !isNaN(value));
-                    if (values.length >= 2) {
-                        provider.bytesIn = Units.formatBytes(values[0]);
-                        provider.bytesOut = Units.formatBytes(values[1]);
-                    }
-                }
-            }
-        }
-
         property Process pingProcess: Process {
             stdout: StdioCollector {
                 onStreamFinished: {
                     const match = text.match(/time[=<]\s*([\d.]+)\s*ms/i);
                     provider.pingMs = match ? Math.round(parseFloat(match[1])) : -1;
-                }
-            }
-        }
-
-        property Process serverProcess: Process {
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    if (provider.active.parseServer) {
-                        const server = provider.active.parseServer(text);
-                        if (server)
-                            provider.serverLocation = server;
-                    }
                 }
             }
         }
@@ -634,18 +563,10 @@ Singleton {
         }
 
         function refreshStats(): void {
-            if (!connected || root.refCount === 0)
+            if (!connected || root.refCount === 0 || iface.length === 0 || pingProcess.running)
                 return;
-            if (iface.length > 0) {
-                statsProcess.command = ["sh", "-c", `cat /sys/class/net/${iface}/statistics/rx_bytes /sys/class/net/${iface}/statistics/tx_bytes 2>/dev/null`];
-                statsProcess.running = true;
-                if (!pingProcess.running) {
-                    pingProcess.command = ["sh", "-c", `ping -c1 -W2 -I ${iface} 1.1.1.1 2>/dev/null || ping -c1 -W2 1.1.1.1 2>/dev/null`];
-                    pingProcess.running = true;
-                }
-            }
-            if (active.serverCmd && serverLocation.length === 0)
-                serverProcess.exec(active.serverCmd);
+            pingProcess.command = ["sh", "-c", `ping -c1 -W2 -I ${iface} 1.1.1.1 2>/dev/null || ping -c1 -W2 1.1.1.1 2>/dev/null`];
+            pingProcess.running = true;
         }
 
         function updateStatus(newStatus: var): void {
@@ -656,8 +577,6 @@ Singleton {
             connected = newStatus.connected;
             connectPending = false;
             disconnectPending = false;
-            if (newStatus.connected && newStatus.server)
-                serverLocation = newStatus.server;
             if (oldState !== newStatus.state)
                 root.emitStatusToast(provider, newStatus);
             if (autoConnectPending) {
@@ -685,18 +604,10 @@ Singleton {
         }
 
         onConnectedChanged: {
-            if (connected) {
-                if (connectedSince === 0)
-                    connectedSince = Date.now();
-                if (isSelected)
-                    refreshStats();
-            } else {
-                connectedSince = 0;
-                bytesIn = "";
-                bytesOut = "";
-                serverLocation = "";
+            if (!connected)
                 pingMs = -1;
-            }
+            else if (isSelected)
+                refreshStats();
         }
 
         Component.onCompleted: {
@@ -716,7 +627,5 @@ Singleton {
         property var parse
         property var connectHint
         property var registerCmd
-        property var serverCmd
-        property var parseServer
     }
 }

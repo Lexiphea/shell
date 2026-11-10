@@ -31,10 +31,10 @@ ColumnLayout {
         triggeredOnStart: true
         interval: 5000
         onTriggered: {
-            Nmcli.getEthernetInterfaces(() => {});
+            Nmcli.getEthernetInterfaces();
             if (Nmcli.activeEthernet) {
-                Nmcli.getEthernetDeviceDetails(Nmcli.activeEthernet.iface, () => {});
-                Nmcli.getEthernetDataUsage(Nmcli.activeEthernet.iface, () => {});
+                Nmcli.getEthernetDeviceDetails(Nmcli.activeEthernet.iface);
+                Nmcli.getEthernetDataUsage(Nmcli.activeEthernet.iface);
                 Nmcli.getEthernetSpeed(Nmcli.activeEthernet.iface);
             }
         }

@@ -146,7 +146,6 @@ PageBase {
             label: Tr.tr("Drag threshold")
             subtext: Tr.tr("Pixels dragged before the dashboard opens")
             value: Config.dashboard.dragThreshold
-            from: 0
             to: 200
             stepSize: 5
             onMoved: v => GlobalConfig.dashboard.dragThreshold = v

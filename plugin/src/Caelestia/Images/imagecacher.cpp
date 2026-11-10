@@ -104,17 +104,6 @@ ImageCacher* ImageCacher::instance() {
     return &s_instance;
 }
 
-ImageCacher::ImageCacher(QObject* parent)
-    : QObject(parent) {
-    // Clear out files left from the old PNG and WebP-only formats
-    cacheWritePool().start([] {
-        QDir dir(cacheDir());
-        const QStringList old = dir.entryList({ u"*.png"_s, u"*.webp"_s }, QDir::Files);
-        for (const QString& name : old)
-            dir.remove(name);
-    });
-}
-
 void ImageCacher::schedule(const QString& cachePath, const QImage& image) {
     if (cachePath.isEmpty())
         return;

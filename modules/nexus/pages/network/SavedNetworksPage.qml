@@ -16,7 +16,7 @@ PageBase {
     title: Tr.tr("Saved networks")
     isSubPage: true
 
-    Component.onCompleted: Nmcli.loadSavedConnections(() => {})
+    Component.onCompleted: Nmcli.loadSavedConnections()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter

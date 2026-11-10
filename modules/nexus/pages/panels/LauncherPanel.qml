@@ -50,7 +50,6 @@ PageBase {
             value: Config.launcher.maxShown
             from: 1
             to: 20
-            stepSize: 1
             onMoved: v => GlobalConfig.launcher.maxShown = v
         }
 
@@ -59,7 +58,6 @@ PageBase {
             value: Config.launcher.maxWallpapers
             from: 1
             to: 30
-            stepSize: 1
             onMoved: v => GlobalConfig.launcher.maxWallpapers = v
         }
 
@@ -68,7 +66,6 @@ PageBase {
             label: Tr.tr("Drag threshold")
             subtext: Tr.tr("Pixels dragged before the launcher opens")
             value: Config.launcher.dragThreshold
-            from: 0
             to: 200
             stepSize: 5
             onMoved: v => GlobalConfig.launcher.dragThreshold = v

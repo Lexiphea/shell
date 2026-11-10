@@ -72,7 +72,7 @@ PageBase {
             last: true
             icon: "lock"
             text: Tr.tr("Lock screen")
-            subtext: Tr.tr("Background, fingerprint, face unlock")
+            subtext: Tr.tr("Logo, fingerprint, face unlock")
             onClicked: root.nState.openSubPage(13)
         }
     }

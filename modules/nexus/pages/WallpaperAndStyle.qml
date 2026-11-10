@@ -188,7 +188,6 @@ PageBase {
                 first: true
                 icon: "rounded_corner"
                 label: Tr.tr("Corner rounding")
-                from: 0
                 to: 2
                 value: GlobalConfig.appearance.rounding.scale
                 onMoved: v => GlobalConfig.appearance.rounding.scale = v
@@ -197,7 +196,6 @@ PageBase {
             SliderRow {
                 icon: "space_bar"
                 label: Tr.tr("Spacing")
-                from: 0
                 to: 2
                 value: GlobalConfig.appearance.spacing.scale
                 onMoved: v => GlobalConfig.appearance.spacing.scale = v
@@ -216,7 +214,6 @@ PageBase {
                 last: true
                 icon: "animation"
                 label: Tr.tr("Panel stretch when animating")
-                from: 0
                 to: 2
                 value: GlobalConfig.appearance.deformScale
                 onMoved: v => GlobalConfig.appearance.deformScale = v
@@ -232,7 +229,6 @@ PageBase {
                 label: Tr.tr("Thickness")
                 subtext: Tr.tr("Width of the frame around the screen edges")
                 value: GlobalConfig.border.thickness
-                from: 0
                 to: 50
                 onMoved: v => GlobalConfig.border.thickness = v
             }
@@ -242,7 +238,6 @@ PageBase {
                 label: Tr.tr("Rounding")
                 subtext: Tr.tr("Radius of the inner corners of the frame")
                 value: GlobalConfig.border.rounding
-                from: 0
                 to: 100
                 onMoved: v => GlobalConfig.border.rounding = v
             }

@@ -12,48 +12,24 @@ Item {
     property bool paused // Pauses the looping star animation
     property real blurAmount: 1.0
 
-    property real star1Opacity: 0.0
-    property real star2Opacity: 0.0
-    property real star3Opacity: 0.0
-
-    property real star1Scale: 0.0
-    property real star2Scale: 0.0
-    property real star3Scale: 0.0
-
     implicitWidth: 128
     implicitHeight: 90.38
 
     Item {
         id: logo
 
-        readonly property real designWidth: 128
-        readonly property real designHeight: 90.38
-
         property color topColour: Colours.palette.m3primary
         property color bottomColour: Colours.palette.m3onSurface
 
-        implicitWidth: designWidth
-        implicitHeight: designHeight
-
-        transformOrigin: Item.Center
+        anchors.fill: parent
         scale: 0.0
         opacity: 0.0
-        rotation: 0.0
 
         layer.enabled: root.blurAmount > 0
         layer.effect: MultiEffect {
             blurEnabled: true
             blur: root.blurAmount
             blurMax: 60
-        }
-
-        Component.onCompleted: {
-            star1.opacity = Qt.binding(() => root.star1Opacity);
-            star1.scale = Qt.binding(() => root.star1Scale);
-            star2.opacity = Qt.binding(() => root.star2Opacity);
-            star2.scale = Qt.binding(() => root.star2Scale);
-            star3.opacity = Qt.binding(() => root.star3Opacity);
-            star3.scale = Qt.binding(() => root.star3Scale);
         }
 
         Behavior on topColour {
@@ -65,13 +41,7 @@ Item {
         }
 
         Shape {
-            id: topShape
-
-            anchors.centerIn: parent
-            width: logo.designWidth
-            height: logo.designHeight
-            scale: Math.min(logo.width / width, logo.height / height)
-            transformOrigin: Item.Center
+            anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
 
             ShapePath {
@@ -85,8 +55,6 @@ Item {
         }
 
         Shape {
-            id: bottomShape
-
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
 
@@ -100,406 +68,237 @@ Item {
             }
         }
 
-        Shape {
-            id: star1
-
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            opacity: 0.0
-
-            ShapePath {
-                fillColor: logo.topColour
-                strokeColor: "transparent"
-
-                PathSvg {
-                    path: "m98.12.06c-.29,2.08-1.72,8.42-8.36,9.19-.09,0-.09.13,0,.14,6.64.78,8.07,7.11,8.36,9.19.01.08.13.08.14,0,.29-2.08,1.72-8.42,8.36-9.19.09,0,.09-.13,0-.14-6.64-.78-8.07-7.11-8.36-9.19-.01-.08-.13-.08-.14,0Z"
+        Repeater {
+            // delay: when the star fades in, drift/pulse/period: how it bobs afterwards
+            model: [
+                {
+                    path: "m98.12.06c-.29,2.08-1.72,8.42-8.36,9.19-.09,0-.09.13,0,.14,6.64.78,8.07,7.11,8.36,9.19.01.08.13.08.14,0,.29-2.08,1.72-8.42,8.36-9.19.09,0,.09-.13,0-.14-6.64-.78-8.07-7.11-8.36-9.19-.01-.08-.13-.08-.14,0Z",
+                    delay: 1100,
+                    drift: -5,
+                    pulse: 1.08,
+                    period: 2500
+                },
+                {
+                    path: "m113.36,15.5c-.22,1.29-1.08,4.35-4.38,4.87-.08.01-.08.13,0,.14,3.3.52,4.17,3.58,4.38,4.87.01.08.13.08.14,0,.22-1.29,1.08-4.35,4.38-4.87.08-.01.08-.13,0-.14-3.3-.52-4.17-3.58-4.38-4.87-.01-.08-.13-.08-.14,0Z",
+                    delay: 1250,
+                    drift: 5,
+                    pulse: 1.12,
+                    period: 3000
+                },
+                {
+                    path: "m112.69,65.22c-.19,1.01-.86,3.15-3.2,3.57-.08.01-.08.13,0,.14,2.34.42,3.01,2.56,3.2,3.57.01.08.13.08.14,0,.19-1.01.86-3.15,3.2-3.57.08-.01.08-.13,0-.14-2.34-.42-3.01-2.56-3.2-3.57-.01-.08-.13-.08-.14,0Z",
+                    delay: 1400,
+                    drift: -5,
+                    pulse: 1.08,
+                    period: 2800
                 }
-            }
-        }
+            ]
 
-        Shape {
-            id: star2
+            Shape {
+                id: star
 
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            opacity: 0.0
+                required property var modelData
 
-            ShapePath {
-                fillColor: logo.topColour
-                strokeColor: "transparent"
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                opacity: 0.0
+                scale: 0.0
 
-                PathSvg {
-                    path: "m113.36,15.5c-.22,1.29-1.08,4.35-4.38,4.87-.08.01-.08.13,0,.14,3.3.52,4.17,3.58,4.38,4.87.01.08.13.08.14,0,.22-1.29,1.08-4.35,4.38-4.87.08-.01.08-.13,0-.14-3.3-.52-4.17-3.58-4.38-4.87-.01-.08-.13-.08-.14,0Z"
+                ShapePath {
+                    fillColor: logo.topColour
+                    strokeColor: "transparent"
+
+                    PathSvg {
+                        path: star.modelData.path
+                    }
                 }
-            }
-        }
 
-        Shape {
-            id: star3
+                SequentialAnimation {
+                    running: true
 
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            opacity: 0.0
+                    PauseAnimation {
+                        duration: star.modelData.delay
+                    }
 
-            ShapePath {
-                fillColor: logo.topColour
-                strokeColor: "transparent"
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: star
+                            property: "opacity"
+                            from: 0.0
+                            to: 1.0
+                            duration: 700
+                            easing.type: Easing.InOutQuad
+                        }
 
-                PathSvg {
-                    path: "m112.69,65.22c-.19,1.01-.86,3.15-3.2,3.57-.08.01-.08.13,0,.14,2.34.42,3.01,2.56,3.2,3.57.01.08.13.08.14,0,.19-1.01.86-3.15,3.2-3.57.08-.01.08-.13,0-.14-2.34-.42-3.01-2.56-3.2-3.57-.01-.08-.13-.08-.14,0Z"
+                        SequentialAnimation {
+                            NumberAnimation {
+                                target: star
+                                property: "scale"
+                                from: 0.0
+                                to: 1.08
+                                duration: 500
+                                easing.type: Easing.OutQuad
+                            }
+
+                            NumberAnimation {
+                                target: star
+                                property: "scale"
+                                from: 1.08
+                                to: 1.0
+                                duration: 400
+                                easing.type: Easing.InOutQuad
+                            }
+                        }
+                    }
+                }
+
+                SequentialAnimation {
+                    running: true
+                    paused: root.paused
+
+                    PauseAnimation {
+                        duration: 2500
+                    }
+
+                    SequentialAnimation {
+                        loops: Animation.Infinite
+
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: star
+                                property: "y"
+                                from: 0
+                                to: star.modelData.drift
+                                duration: star.modelData.period
+                                easing.type: Easing.InOutQuad
+                            }
+
+                            NumberAnimation {
+                                target: star
+                                property: "scale"
+                                from: 1.0
+                                to: star.modelData.pulse
+                                duration: star.modelData.period
+                                easing.type: Easing.InOutQuad
+                            }
+                        }
+
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: star
+                                property: "y"
+                                from: star.modelData.drift
+                                to: 0
+                                duration: star.modelData.period
+                                easing.type: Easing.InOutQuad
+                            }
+
+                            NumberAnimation {
+                                target: star
+                                property: "scale"
+                                from: star.modelData.pulse
+                                to: 1.0
+                                duration: star.modelData.period
+                                easing.type: Easing.InOutQuad
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    SequentialAnimation {
+    ParallelAnimation {
         running: true
 
-        ParallelAnimation {
-            SequentialAnimation {
-                NumberAnimation {
-                    target: logo
-                    property: "rotation"
-                    from: 0
-                    to: 750
-                    duration: 1000
-                    easing.type: Easing.OutCubic
-                }
-
-                NumberAnimation {
-                    target: logo
-                    property: "rotation"
-                    from: 750
-                    to: 710
-                    duration: 300
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: logo
-                    property: "rotation"
-                    from: 710
-                    to: 725
-                    duration: 350
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: logo
-                    property: "rotation"
-                    from: 725
-                    to: 720
-                    duration: 250
-                    easing.type: Easing.OutQuad
-                }
-
-                ScriptAction {
-                    script: logo.rotation = 0
-                }
-            }
-
-            SequentialAnimation {
-                NumberAnimation {
-                    target: logo
-                    property: "scale"
-                    from: 0.0
-                    to: 1.08
-                    duration: 1000
-                    easing.type: Easing.OutCubic
-                }
-
-                NumberAnimation {
-                    target: logo
-                    property: "scale"
-                    from: 1.08
-                    to: 0.96
-                    duration: 200
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: logo
-                    property: "scale"
-                    from: 0.96
-                    to: 1.0
-                    duration: 250
-                    easing.type: Easing.OutBack
-                    easing.overshoot: 1.05
-                }
+        SequentialAnimation {
+            NumberAnimation {
+                target: logo
+                property: "rotation"
+                from: 0
+                to: 750
+                duration: 1000
+                easing.type: Easing.OutCubic
             }
 
             NumberAnimation {
                 target: logo
-                property: "opacity"
-                from: 0.0
-                to: 1.0
-                duration: 600
+                property: "rotation"
+                from: 750
+                to: 710
+                duration: 300
                 easing.type: Easing.InOutQuad
             }
 
             NumberAnimation {
-                target: root
-                property: "blurAmount"
-                from: 1.0
-                to: 0.0
-                duration: 900
+                target: logo
+                property: "rotation"
+                from: 710
+                to: 725
+                duration: 350
+                easing.type: Easing.InOutQuad
+            }
+
+            NumberAnimation {
+                target: logo
+                property: "rotation"
+                from: 725
+                to: 720
+                duration: 250
+                easing.type: Easing.OutQuad
+            }
+
+            ScriptAction {
+                script: logo.rotation = 0
+            }
+        }
+
+        SequentialAnimation {
+            NumberAnimation {
+                target: logo
+                property: "scale"
+                from: 0.0
+                to: 1.08
+                duration: 1000
                 easing.type: Easing.OutCubic
             }
 
-            SequentialAnimation {
-                PauseAnimation {
-                    duration: 1100
-                }
-
-                ParallelAnimation {
-                    NumberAnimation {
-                        target: root
-                        property: "star1Opacity"
-                        from: 0.0
-                        to: 1.0
-                        duration: 700
-                        easing.type: Easing.InOutQuad
-                    }
-
-                    SequentialAnimation {
-                        NumberAnimation {
-                            target: root
-                            property: "star1Scale"
-                            from: 0.0
-                            to: 1.08
-                            duration: 500
-                            easing.type: Easing.OutQuad
-                        }
-
-                        NumberAnimation {
-                            target: root
-                            property: "star1Scale"
-                            from: 1.08
-                            to: 1.0
-                            duration: 400
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-                }
+            NumberAnimation {
+                target: logo
+                property: "scale"
+                from: 1.08
+                to: 0.96
+                duration: 200
+                easing.type: Easing.InOutQuad
             }
 
-            SequentialAnimation {
-                PauseAnimation {
-                    duration: 1250
-                }
-
-                ParallelAnimation {
-                    NumberAnimation {
-                        target: root
-                        property: "star2Opacity"
-                        from: 0.0
-                        to: 1.0
-                        duration: 700
-                        easing.type: Easing.InOutQuad
-                    }
-
-                    SequentialAnimation {
-                        NumberAnimation {
-                            target: root
-                            property: "star2Scale"
-                            from: 0.0
-                            to: 1.08
-                            duration: 500
-                            easing.type: Easing.OutQuad
-                        }
-
-                        NumberAnimation {
-                            target: root
-                            property: "star2Scale"
-                            from: 1.08
-                            to: 1.0
-                            duration: 400
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-                }
-            }
-
-            SequentialAnimation {
-                PauseAnimation {
-                    duration: 1400
-                }
-
-                ParallelAnimation {
-                    NumberAnimation {
-                        target: root
-                        property: "star3Opacity"
-                        from: 0.0
-                        to: 1.0
-                        duration: 700
-                        easing.type: Easing.InOutQuad
-                    }
-
-                    SequentialAnimation {
-                        NumberAnimation {
-                            target: root
-                            property: "star3Scale"
-                            from: 0.0
-                            to: 1.08
-                            duration: 500
-                            easing.type: Easing.OutQuad
-                        }
-
-                        NumberAnimation {
-                            target: root
-                            property: "star3Scale"
-                            from: 1.08
-                            to: 1.0
-                            duration: 400
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-                }
+            NumberAnimation {
+                target: logo
+                property: "scale"
+                from: 0.96
+                to: 1.0
+                duration: 250
+                easing.type: Easing.OutBack
+                easing.overshoot: 1.05
             }
         }
-    }
 
-    SequentialAnimation {
-        running: true
-        paused: root.paused
-        loops: Animation.Infinite
-
-        PauseAnimation {
-            duration: 2500
+        NumberAnimation {
+            target: logo
+            property: "opacity"
+            from: 0.0
+            to: 1.0
+            duration: 600
+            easing.type: Easing.InOutQuad
         }
 
-        ParallelAnimation {
-            SequentialAnimation {
-                loops: Animation.Infinite
-
-                NumberAnimation {
-                    target: star1
-                    property: "y"
-                    from: star1.y
-                    to: star1.y - 5
-                    duration: 2500
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: star1
-                    property: "y"
-                    from: star1.y - 5
-                    to: star1.y
-                    duration: 2500
-                    easing.type: Easing.InOutQuad
-                }
-            }
-
-            SequentialAnimation {
-                loops: Animation.Infinite
-
-                NumberAnimation {
-                    target: star2
-                    property: "y"
-                    from: star2.y
-                    to: star2.y + 5
-                    duration: 3000
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: star2
-                    property: "y"
-                    from: star2.y + 5
-                    to: star2.y
-                    duration: 3000
-                    easing.type: Easing.InOutQuad
-                }
-            }
-
-            SequentialAnimation {
-                loops: Animation.Infinite
-
-                NumberAnimation {
-                    target: star3
-                    property: "y"
-                    from: star3.y
-                    to: star3.y - 5
-                    duration: 2800
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: star3
-                    property: "y"
-                    from: star3.y - 5
-                    to: star3.y
-                    duration: 2800
-                    easing.type: Easing.InOutQuad
-                }
-            }
-
-            SequentialAnimation {
-                loops: Animation.Infinite
-
-                NumberAnimation {
-                    target: star1
-                    property: "scale"
-                    from: 1.0
-                    to: 1.08
-                    duration: 2500
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: star1
-                    property: "scale"
-                    from: 1.08
-                    to: 1.0
-                    duration: 2500
-                    easing.type: Easing.InOutQuad
-                }
-            }
-
-            SequentialAnimation {
-                loops: Animation.Infinite
-
-                NumberAnimation {
-                    target: star2
-                    property: "scale"
-                    from: 1.0
-                    to: 1.12
-                    duration: 3000
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: star2
-                    property: "scale"
-                    from: 1.12
-                    to: 1.0
-                    duration: 3000
-                    easing.type: Easing.InOutQuad
-                }
-            }
-
-            SequentialAnimation {
-                loops: Animation.Infinite
-
-                NumberAnimation {
-                    target: star3
-                    property: "scale"
-                    from: 1.0
-                    to: 1.08
-                    duration: 2800
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: star3
-                    property: "scale"
-                    from: 1.08
-                    to: 1.0
-                    duration: 2800
-                    easing.type: Easing.InOutQuad
-                }
-            }
+        NumberAnimation {
+            target: root
+            property: "blurAmount"
+            from: 1.0
+            to: 0.0
+            duration: 900
+            easing.type: Easing.OutCubic
         }
     }
 }

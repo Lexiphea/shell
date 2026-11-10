@@ -102,7 +102,6 @@ PageBase {
             value: GlobalConfig.notifs.groupPreviewNum
             from: 1
             to: 10
-            stepSize: 1
             onMoved: v => GlobalConfig.notifs.groupPreviewNum = Math.round(v)
         }
 
@@ -153,7 +152,6 @@ PageBase {
             value: GlobalConfig.utilities.maxToasts
             from: 1
             to: 10
-            stepSize: 1
             onMoved: v => GlobalConfig.utilities.maxToasts = Math.round(v)
         }
 

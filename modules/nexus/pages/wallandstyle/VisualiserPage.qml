@@ -56,7 +56,6 @@ PageBase {
             first: true
             icon: "rounded_corner"
             label: Tr.tr("Bar rounding")
-            from: 0
             to: 2
             value: GlobalConfig.background.visualiser.rounding
             onMoved: v => GlobalConfig.background.visualiser.rounding = v
@@ -66,7 +65,6 @@ PageBase {
             last: true
             icon: "space_bar"
             label: Tr.tr("Bar spacing")
-            from: 0
             to: 3
             value: GlobalConfig.background.visualiser.spacing
             onMoved: v => GlobalConfig.background.visualiser.spacing = v

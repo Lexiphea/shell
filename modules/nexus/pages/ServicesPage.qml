@@ -192,7 +192,6 @@ PageBase {
             value: Math.round(GlobalConfig.services.audioIncrement * 100)
             from: 1
             to: 50
-            stepSize: 1
             onMoved: v => GlobalConfig.services.audioIncrement = v / 100
         }
 
@@ -202,7 +201,6 @@ PageBase {
             value: Math.round(GlobalConfig.services.brightnessIncrement * 100)
             from: 1
             to: 50
-            stepSize: 1
             onMoved: v => GlobalConfig.services.brightnessIncrement = v / 100
         }
 

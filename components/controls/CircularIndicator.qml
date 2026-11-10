@@ -8,11 +8,6 @@ import qs.services
 BusyIndicator {
     id: root
 
-    enum AnimType {
-        Advance = 0,
-        Retreat
-    }
-
     enum AnimState {
         Stopped,
         Running,
@@ -24,7 +19,6 @@ BusyIndicator {
     property color fgColour: Colours.palette.m3primary
     property color bgColour: Colours.palette.m3secondaryContainer
 
-    property alias type: manager.indeterminateAnimationType
     readonly property alias progress: manager.progress
 
     property real internalStrokeWidth: strokeWidth
@@ -75,7 +69,6 @@ BusyIndicator {
         fgColour: root.fgColour
         bgColour: root.bgColour
         padding: root.padding
-        rotation: manager.rotation
         startAngle: manager.startFraction * 360
         value: manager.endFraction - manager.startFraction
         hasEndIndicator: false

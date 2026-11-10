@@ -26,13 +26,6 @@ PageBase {
 
         ToggleRow {
             first: true
-            text: Tr.tr("Wallpaper background")
-            subtext: Tr.tr("Show the wallpaper instead of a blurred capture of the screen")
-            checked: Config.lock.useWallpaper
-            onToggled: GlobalConfig.lock.useWallpaper = checked
-        }
-
-        ToggleRow {
             text: Tr.tr("Recolour logo")
             subtext: Tr.tr("Tint the system logo with the colour scheme")
             checked: Config.lock.recolourLogo

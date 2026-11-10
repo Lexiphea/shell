@@ -153,11 +153,6 @@ bool BlobShape::isExcluded(const BlobShape* other) const {
     return false;
 }
 
-bool BlobShape::isCornerExcluded(const BlobShape* other) const {
-    Q_UNUSED(other);
-    return false;
-}
-
 void BlobShape::cornerRadii(float out[4]) const {
     const auto maxR = static_cast<float>(std::min(width(), height())) * 0.5f;
     const auto r = std::min(static_cast<float>(m_radius), maxR);
@@ -195,7 +190,7 @@ void BlobShape::updatePolish() {
     collectNearbyRects(pad, rectShapes);
     computeExcludeMasks(rectShapes);
     cacheInvertedRect(pad);
-    applyCornerFill(pad, rectShapes);
+    applyCornerFill(pad);
 }
 
 QRectF BlobShape::localPaddedRect(float pad) const {
@@ -346,20 +341,15 @@ void BlobShape::cacheInvertedRect(float pad) {
     toCentreHalf(inner, m_cachedInvertedInner);
 }
 
-void BlobShape::accumulateNeighbourFill(qsizetype index, const RectShapes& rectShapes, const float cornerX[4],
-    const float cornerY[4], float smoothFactor, float factors[4]) const {
+void BlobShape::accumulateNeighbourFill(
+    qsizetype index, const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const {
     const auto rectCount = m_cachedRects.size();
     const quint32 excludeMask = m_cachedRects[index].excludeMask;
-    const BlobShape* si = rectShapes[index];
 
     for (qsizetype j = 0; j < rectCount; ++j) {
         if (j == index)
             continue;
         if (excludeMask & (1u << static_cast<quint32>(j)))
-            continue;
-
-        const BlobShape* sj = rectShapes[j];
-        if (si->isCornerExcluded(sj) || sj->isCornerExcluded(si))
             continue;
 
         // Square each corner only near rj's edge; keep full radius far outside AND
@@ -385,7 +375,7 @@ void BlobShape::accumulateInvertedFill(
     }
 }
 
-void BlobShape::applyCornerFill(float smoothFactor, const RectShapes& rectShapes) {
+void BlobShape::applyCornerFill(float smoothFactor) {
     // Pre-computes effective per-corner radii (moves O(N^2) work from GPU to CPU)
     constexpr float k_minR = 2.0f;
     const bool cornerFill = m_group->cornerFill();
@@ -398,7 +388,7 @@ void BlobShape::applyCornerFill(float smoothFactor, const RectShapes& rectShapes
 
         float factors[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         if (cornerFill) {
-            accumulateNeighbourFill(i, rectShapes, cornerX, cornerY, smoothFactor, factors);
+            accumulateNeighbourFill(i, cornerX, cornerY, smoothFactor, factors);
             if (m_cachedHasInverted)
                 accumulateInvertedFill(cornerX, cornerY, smoothFactor, factors);
         }
