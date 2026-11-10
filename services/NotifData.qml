@@ -104,7 +104,7 @@ QtObject {
         }
 
         function onBodyChanged(): void {
-            notif.body = notif.notification.body;
+            notif.body = notif.decodeEntities(notif.notification.body);
         }
 
         function onAppIconChanged(): void {
@@ -165,6 +165,23 @@ QtObject {
         return Tr.trCtx("%1m", "abbreviated notification age, minutes").arg(m);
     }
 
+    // Bodies arrive XML-escaped since we advertise markup support, but plain-text displays don't decode them
+    function decodeEntities(text: string): string {
+        const named = {
+            quot: "\"",
+            apos: "'",
+            lt: "<",
+            gt: ">",
+            amp: "&"
+        };
+        return text.replace(/&(?:#(\d+)|#x([\da-f]+)|(quot|apos|lt|gt|amp));/gi, (match, dec, hex, name) => {
+            if (name)
+                return named[name.toLowerCase()];
+            const code = dec ? parseInt(dec, 10) : parseInt(hex, 16);
+            return code <= 0x10ffff ? String.fromCodePoint(code) : match; // Out-of-range references are left as is
+        });
+    }
+
     function maybeTriggerDummyImageLoader(): void {
         if (image && !image.startsWith("image://icon/") && !image.startsWith(Paths.notifimagecache))
             dummyImageLoader.active = true;
@@ -195,7 +212,7 @@ QtObject {
 
         notificationId = notification.id;
         summary = notification.summary;
-        body = notification.body;
+        body = decodeEntities(notification.body);
         appIcon = notification.appIcon;
         appName = notification.appName;
         image = notification.image;
