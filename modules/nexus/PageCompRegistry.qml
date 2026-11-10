@@ -130,6 +130,17 @@ QtObject {
                 Component {
                     BarClock {}
                 }
+
+                // Other panels (appended so the taskbar sub-page indices stay stable)
+                Component {
+                    SessionPanel {}
+                }
+                Component {
+                    OsdPanel {}
+                }
+                Component {
+                    LockPanel {}
+                }
             }
         },
         Component {

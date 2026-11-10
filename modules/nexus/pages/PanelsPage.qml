@@ -48,11 +48,32 @@ PageBase {
         }
 
         NavRow {
-            last: true
             icon: "construction"
             text: Tr.tr("Utilities")
             subtext: root.status(Config.utilities.enabled)
             onClicked: root.nState.openSubPage(5)
+        }
+
+        NavRow {
+            icon: "power_settings_new"
+            text: Tr.tr("Session menu")
+            subtext: root.status(Config.session.enabled)
+            onClicked: root.nState.openSubPage(11)
+        }
+
+        NavRow {
+            icon: "tune"
+            text: Tr.tr("On-screen display")
+            subtext: root.status(Config.osd.enabled)
+            onClicked: root.nState.openSubPage(12)
+        }
+
+        NavRow {
+            last: true
+            icon: "lock"
+            text: Tr.tr("Lock screen")
+            subtext: Tr.tr("Background, fingerprint, face unlock")
+            onClicked: root.nState.openSubPage(13)
         }
     }
 }
