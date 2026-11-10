@@ -63,6 +63,12 @@ QtObject {
             category: "shell"
         },
         {
+            label: Tr.tr("Power"),
+            icon: "battery_charging_full",
+            description: Tr.tr("Idle timeouts, battery warnings"),
+            category: "shell"
+        },
+        {
             label: Tr.tr("Language & region"),
             icon: "globe",
             description: Tr.tr("UI language, weather location, display units"),

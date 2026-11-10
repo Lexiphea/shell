@@ -8,6 +8,7 @@ import qs.modules.nexus.pages.audio
 import qs.modules.nexus.pages.bluetooth
 import qs.modules.nexus.pages.network
 import qs.modules.nexus.pages.panels
+import qs.modules.nexus.pages.power
 import qs.modules.nexus.pages.services
 import qs.modules.nexus.pages.wallandstyle
 import qs.modules.nexus.pages.panels.taskbar
@@ -146,6 +147,11 @@ QtObject {
                 Component {
                     BarIconRules {}
                 }
+
+                // Launcher sub-page
+                Component {
+                    LauncherActionPage {}
+                }
             }
         },
         Component {
@@ -170,6 +176,20 @@ QtObject {
                 }
                 Component {
                     NotificationsPage {}
+                }
+            }
+        },
+        Component {
+            // Power
+            StackPage {
+                Component {
+                    PowerPage {}
+                }
+                Component {
+                    IdleTimeoutPage {}
+                }
+                Component {
+                    BatteryWarningPage {}
                 }
             }
         },

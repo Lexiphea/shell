@@ -106,5 +106,40 @@ PageBase {
                     GlobalConfig.launcher.specialPrefix = text.trim();
             }
         }
+
+        // Actions
+        SectionHeader {
+            text: Tr.tr("Actions")
+        }
+
+        ListEditor {
+            function labelFor(item: var): string {
+                return item.name ? Tr.trMarked(item.name) : Tr.trCtx("Unnamed", "launcher action with no name");
+            }
+
+            function toggledFor(item: var): bool {
+                return item.enabled;
+            }
+
+            first: true
+            values: GlobalConfig.launcher.actions.values
+            onItemMoved: (from, to) => GlobalConfig.launcher.actions.move(from, to)
+            onItemRemoved: index => GlobalConfig.launcher.actions.remove(index)
+            onItemToggled: (index, checked) => GlobalConfig.launcher.actions.at(index).enabled = checked
+            onItemClicked: index => root.nState.openItem(15, index)
+        }
+
+        RowButton {
+            last: true
+            icon: "add"
+            text: Tr.tr("Add action")
+            onClicked: {
+                GlobalConfig.launcher.actions.insert({
+                    name: Tr.tr("New action"),
+                    icon: "bolt"
+                });
+                root.nState.openItem(15, GlobalConfig.launcher.actions.values.length - 1);
+            }
+        }
     }
 }
