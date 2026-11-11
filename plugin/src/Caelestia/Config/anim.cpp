@@ -15,7 +15,6 @@ AnimTokens::AnimTokens(QObject* parent)
     m_durations = ConfigSingleton::instance()->appearance()->anim()->durations();
     m_curves = TokensSingleton::instance()->appearance()->curves();
 
-    // Rebuild when any curve control points change
     connect(m_curves, &AnimCurves::optionChanged, this, &AnimTokens::rebuildCurves);
     rebuildCurves();
 }

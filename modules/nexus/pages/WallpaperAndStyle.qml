@@ -119,7 +119,6 @@ PageBase {
             Layout.fillWidth: true
             spacing: Tokens.spacing.extraSmall / 2
 
-            // Wallpaper
             SectionHeader {
                 first: true
                 text: Tr.tr("Wallpaper")
@@ -143,7 +142,6 @@ PageBase {
                 }
             }
 
-            // Colours
             SectionHeader {
                 text: Tr.tr("Colours")
             }
@@ -179,7 +177,6 @@ PageBase {
                 onMoved: v => GlobalConfig.appearance.transparency.layers = v
             }
 
-            // Layout
             SectionHeader {
                 text: Tr.tr("Layout")
             }
@@ -219,7 +216,6 @@ PageBase {
                 onMoved: v => GlobalConfig.appearance.deformScale = v
             }
 
-            // Screen border
             SectionHeader {
                 text: Tr.tr("Screen border")
             }
@@ -242,7 +238,6 @@ PageBase {
                 onMoved: v => GlobalConfig.border.rounding = v
             }
 
-            // Logo
             SectionHeader {
                 text: Tr.tr("Logo")
             }
@@ -270,7 +265,6 @@ PageBase {
                 onEdited: text => GlobalConfig.general.logo = text.trim()
             }
 
-            // Desktop
             SectionHeader {
                 text: Tr.tr("Desktop")
             }

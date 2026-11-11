@@ -121,7 +121,6 @@ ColumnLayout {
         }
     }
 
-    // Address + gateway: manual only. DNS: manual and DNS-only.
     Collapsible {
         Layout.topMargin: root.showDns ? Tokens.spacing.large : -root.spacing
         shown: root.showDns
@@ -255,7 +254,6 @@ ColumnLayout {
         }
     }
 
-    // Animates between zero height and its content's height
     component Collapsible: Item {
         required property bool shown
         required property real contentHeight

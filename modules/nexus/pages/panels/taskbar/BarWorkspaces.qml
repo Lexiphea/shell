@@ -49,7 +49,6 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        // General
         SectionHeader {
             first: true
             text: Tr.tr("General")
@@ -120,7 +119,6 @@ PageBase {
             onMoved: v => GlobalConfig.bar.workspaces.maxWindowIcons = v
         }
 
-        // Display
         SectionHeader {
             text: Tr.tr("Display")
         }

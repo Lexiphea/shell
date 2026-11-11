@@ -66,7 +66,6 @@ ColumnLayout {
         connectButton.enabled = true;
         connectButton.text = Tr.tr("Connect");
         passwordContainer.passwordBuffer = "";
-        // Delete the failed connection
         if (root.network?.ssid)
             Nmcli.forgetNetwork(root.network.ssid);
     }

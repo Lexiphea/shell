@@ -117,16 +117,13 @@ CustomMouseArea {
                 screenState.bar = false;
         }
 
-        // Show osd on hover
         const outOfSidebar = panels.sidebar.offsetScale === 1 || x < width - panels.sidebar.width * (1 - panels.sidebar.offsetScale);
         const showOsd = outOfSidebar && inRightPanel(panels.osdWrapper, x, y);
 
-        // Always update visibility based on hover if not in shortcut mode
         if (!osdShortcutActive) {
             screenState.osd = showOsd;
             root.panels.osd.hovered = showOsd;
         } else if (showOsd) {
-            // If hovering over OSD area while in shortcut mode, transition to hover control
             osdShortcutActive = false;
             root.panels.osd.hovered = true;
         }

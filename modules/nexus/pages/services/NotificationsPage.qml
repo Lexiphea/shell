@@ -106,7 +106,6 @@ PageBase {
         }
 
         // Toasts
-        // Gestures
         SectionHeader {
             text: Tr.tr("Gestures")
         }

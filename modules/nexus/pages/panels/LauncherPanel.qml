@@ -104,7 +104,6 @@ PageBase {
             }
         }
 
-        // Actions
         SectionHeader {
             text: Tr.tr("Actions")
         }

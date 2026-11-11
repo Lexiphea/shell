@@ -153,7 +153,6 @@ PageBase {
             onSelected: item => GlobalConfig.services.defaultPlayer = item.text
         }
 
-        // Player names
         SectionHeader {
             text: Tr.tr("Player names")
         }

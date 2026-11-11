@@ -18,7 +18,6 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        // Idle
         SectionHeader {
             first: true
             text: Tr.tr("Idle")
@@ -47,7 +46,6 @@ PageBase {
             onToggled: GlobalConfig.general.idle.inhibitWhenCharging = checked
         }
 
-        // Timeouts
         SectionHeader {
             text: Tr.tr("Timeouts")
         }
@@ -86,7 +84,6 @@ PageBase {
             }
         }
 
-        // Battery
         SectionHeader {
             text: Tr.tr("Battery")
         }

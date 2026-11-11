@@ -17,7 +17,6 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        // General
         SectionHeader {
             first: true
             text: Tr.tr("General")
@@ -46,7 +45,6 @@ PageBase {
             onToggled: GlobalConfig.lock.enableSessionControls = checked
         }
 
-        // Fingerprint
         SectionHeader {
             text: Tr.tr("Fingerprint")
         }
@@ -70,7 +68,6 @@ PageBase {
             onMoved: v => GlobalConfig.lock.maxFprintTries = v
         }
 
-        // Face
         SectionHeader {
             text: Tr.tr("Face")
         }

@@ -77,7 +77,6 @@ PageBase {
             onToggled: GlobalConfig.dashboard.showWeather = checked
         }
 
-        // Media
         SectionHeader {
             text: Tr.tr("Media")
         }

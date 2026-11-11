@@ -58,7 +58,6 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        // General
         SectionHeader {
             first: true
             text: Tr.tr("General")
@@ -95,7 +94,6 @@ PageBase {
             onToggled: GlobalConfig.background.desktopClock.invertColors = checked
         }
 
-        // Background
         SectionHeader {
             text: Tr.tr("Background")
         }
@@ -124,7 +122,6 @@ PageBase {
             onMoved: v => GlobalConfig.background.desktopClock.background.opacity = v
         }
 
-        // Shadow
         SectionHeader {
             text: Tr.tr("Shadow")
         }

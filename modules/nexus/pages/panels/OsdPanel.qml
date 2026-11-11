@@ -17,7 +17,6 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        // General
         SectionHeader {
             first: true
             text: Tr.tr("General")
@@ -43,7 +42,6 @@ PageBase {
             onMoved: v => GlobalConfig.osd.hideDelay = Math.round(v)
         }
 
-        // Sliders
         SectionHeader {
             text: Tr.tr("Sliders")
         }

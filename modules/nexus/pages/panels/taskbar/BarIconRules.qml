@@ -69,7 +69,6 @@ PageBase {
             wrapMode: Text.WordWrap
         }
 
-        // Workspaces
         SectionHeader {
             text: Tr.tr("Workspaces")
         }
@@ -90,7 +89,6 @@ PageBase {
             fields: root.ruleFields(Tr.tr("Workspace name"))
         }
 
-        // Special workspaces
         SectionHeader {
             text: Tr.tr("Special workspaces")
         }
@@ -103,7 +101,6 @@ PageBase {
             fields: root.ruleFields(Tr.tr("Workspace name"))
         }
 
-        // Windows
         SectionHeader {
             text: Tr.tr("Windows")
         }

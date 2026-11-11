@@ -60,7 +60,6 @@ PageBase {
             onMoved: v => GlobalConfig.bar.dragThreshold = v
         }
 
-        // Layout
         SectionHeader {
             text: Tr.tr("Layout")
         }
