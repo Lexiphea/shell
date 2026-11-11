@@ -23,11 +23,6 @@ Item {
         return repeater.itemAt(currentIndex);
     }
 
-    onCountChanged: {
-        if (count > 0)
-            screenState.dashboardTab = Math.min(screenState.dashboardTab, count - 1);
-    }
-
     implicitHeight: bar.implicitHeight + bar.anchors.topMargin + indicator.implicitHeight + indicator.anchors.topMargin + separator.implicitHeight
 
     RowLayout {
