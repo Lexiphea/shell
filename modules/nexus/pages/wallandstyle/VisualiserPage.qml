@@ -27,14 +27,14 @@ PageBase {
             first: true
             text: Tr.trCtx("Enabled", "toggle label")
             subtext: Tr.tr("Show audio bars on the desktop")
-            checked: Config.background.visualiser.enabled
+            checked: GlobalConfig.background.visualiser.enabled
             onToggled: GlobalConfig.background.visualiser.enabled = checked
         }
 
         ToggleRow {
             text: Tr.tr("Auto-hide")
             subtext: Tr.tr("Hide when the workspace has tiled windows")
-            checked: Config.background.visualiser.autoHide
+            checked: GlobalConfig.background.visualiser.autoHide
             onToggled: GlobalConfig.background.visualiser.autoHide = checked
         }
 
@@ -42,7 +42,7 @@ PageBase {
             last: true
             text: Tr.tr("Blur")
             subtext: Tr.tr("Blur the wallpaper behind the bars")
-            checked: Config.background.visualiser.blur
+            checked: GlobalConfig.background.visualiser.blur
             onToggled: GlobalConfig.background.visualiser.blur = checked
         }
 

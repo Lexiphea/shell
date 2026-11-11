@@ -27,14 +27,14 @@ PageBase {
             first: true
             text: Tr.tr("Recolour logo")
             subtext: Tr.tr("Tint the system logo with the colour scheme")
-            checked: Config.lock.recolourLogo
+            checked: GlobalConfig.lock.recolourLogo
             onToggled: GlobalConfig.lock.recolourLogo = checked
         }
 
         ToggleRow {
             text: Tr.tr("Hide notifications")
             subtext: Tr.tr("Keep notifications hidden until unlocked")
-            checked: Config.lock.hideNotifs
+            checked: GlobalConfig.lock.hideNotifs
             onToggled: GlobalConfig.lock.hideNotifs = checked
         }
 

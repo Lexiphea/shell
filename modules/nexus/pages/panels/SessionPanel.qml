@@ -72,21 +72,21 @@ PageBase {
         ToggleRow {
             first: true
             text: Tr.trCtx("Enabled", "toggle label")
-            checked: Config.session.enabled
+            checked: GlobalConfig.session.enabled
             onToggled: GlobalConfig.session.enabled = checked
         }
 
         ToggleRow {
             text: Tr.tr("Vim keybinds")
             subtext: Tr.tr("Move between buttons with Ctrl+J/K or Ctrl+N/P")
-            checked: Config.session.vimKeybinds
+            checked: GlobalConfig.session.vimKeybinds
             onToggled: GlobalConfig.session.vimKeybinds = checked
         }
 
         StepperRow {
             label: Tr.tr("Drag threshold")
             subtext: Tr.tr("Pixels dragged before the session menu opens")
-            value: Config.session.dragThreshold
+            value: GlobalConfig.session.dragThreshold
             to: 200
             stepSize: 5
             onMoved: v => GlobalConfig.session.dragThreshold = v

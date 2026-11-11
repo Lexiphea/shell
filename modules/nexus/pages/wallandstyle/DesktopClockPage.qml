@@ -67,7 +67,7 @@ PageBase {
         ToggleRow {
             first: true
             text: Tr.trCtx("Enabled", "toggle label")
-            checked: Config.background.desktopClock.enabled
+            checked: GlobalConfig.background.desktopClock.enabled
             onToggled: GlobalConfig.background.desktopClock.enabled = checked
         }
 
@@ -91,7 +91,7 @@ PageBase {
             last: true
             text: Tr.tr("Invert colours")
             subtext: Tr.tr("Use the opposite theme's colours for contrast against the wallpaper")
-            checked: Config.background.desktopClock.invertColors
+            checked: GlobalConfig.background.desktopClock.invertColors
             onToggled: GlobalConfig.background.desktopClock.invertColors = checked
         }
 
@@ -102,21 +102,21 @@ PageBase {
 
         ToggleRow {
             first: true
-            last: !Config.background.desktopClock.background.enabled
+            last: !GlobalConfig.background.desktopClock.background.enabled
             text: Tr.tr("Show background")
-            checked: Config.background.desktopClock.background.enabled
+            checked: GlobalConfig.background.desktopClock.background.enabled
             onToggled: GlobalConfig.background.desktopClock.background.enabled = checked
         }
 
         ToggleRow {
-            visible: Config.background.desktopClock.background.enabled
+            visible: GlobalConfig.background.desktopClock.background.enabled
             text: Tr.tr("Blur")
-            checked: Config.background.desktopClock.background.blur
+            checked: GlobalConfig.background.desktopClock.background.blur
             onToggled: GlobalConfig.background.desktopClock.background.blur = checked
         }
 
         SliderRow {
-            visible: Config.background.desktopClock.background.enabled
+            visible: GlobalConfig.background.desktopClock.background.enabled
             last: true
             icon: "opacity"
             label: Tr.tr("Opacity")
@@ -131,14 +131,14 @@ PageBase {
 
         ToggleRow {
             first: true
-            last: !Config.background.desktopClock.shadow.enabled
+            last: !GlobalConfig.background.desktopClock.shadow.enabled
             text: Tr.tr("Show shadow")
-            checked: Config.background.desktopClock.shadow.enabled
+            checked: GlobalConfig.background.desktopClock.shadow.enabled
             onToggled: GlobalConfig.background.desktopClock.shadow.enabled = checked
         }
 
         SliderRow {
-            visible: Config.background.desktopClock.shadow.enabled
+            visible: GlobalConfig.background.desktopClock.shadow.enabled
             icon: "opacity"
             label: Tr.tr("Opacity")
             value: GlobalConfig.background.desktopClock.shadow.opacity
@@ -146,7 +146,7 @@ PageBase {
         }
 
         SliderRow {
-            visible: Config.background.desktopClock.shadow.enabled
+            visible: GlobalConfig.background.desktopClock.shadow.enabled
             last: true
             icon: "blur_on"
             label: Tr.tr("Blur")
