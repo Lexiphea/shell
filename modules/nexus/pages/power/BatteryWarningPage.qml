@@ -51,14 +51,14 @@ PageBase {
             first: true
             label: Tr.tr("Title")
             icon: "title"
-            value: root.warning?.title ?? ""
+            value: Tr.trMarked(root.warning?.title ?? "")
             onEdited: text => root.warning.title = text
         }
 
         TextFieldRow {
             label: Tr.tr("Message")
             icon: "notes"
-            value: root.warning?.message ?? ""
+            value: Tr.trMarked(root.warning?.message ?? "")
             onEdited: text => root.warning.message = text
         }
 

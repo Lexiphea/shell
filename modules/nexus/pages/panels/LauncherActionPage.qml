@@ -49,14 +49,14 @@ PageBase {
             first: true
             label: Tr.tr("Name")
             icon: "label"
-            value: root.action?.name ?? ""
+            value: Tr.trMarked(root.action?.name ?? "")
             onEdited: text => root.action.name = text.trim()
         }
 
         TextFieldRow {
             label: Tr.tr("Description")
             icon: "notes"
-            value: root.action?.description ?? ""
+            value: Tr.trMarked(root.action?.description ?? "")
             onEdited: text => root.action.description = text.trim()
         }
 

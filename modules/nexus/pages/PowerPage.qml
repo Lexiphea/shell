@@ -114,7 +114,7 @@ PageBase {
 
                 first: index === 0
                 icon: modelData.icon || "battery_android_alert"
-                text: modelData.title || Tr.tr("Battery warning")
+                text: modelData.title ? Tr.trMarked(modelData.title) : Tr.tr("Battery warning")
                 // TRANSLATORS: %1 is a battery percentage
                 subtext: Tr.tr("At %1%").arg(modelData.level)
                 onClicked: root.nState.openSubPage("batteryWarning", {
@@ -131,7 +131,7 @@ PageBase {
             onClicked: {
                 GlobalConfig.general.battery.warnLevels.insert({
                     level: 15,
-                    title: Tr.tr("Low battery"),
+                    title: Tr.mark("Low battery"),
                     icon: "battery_android_alert"
                 });
                 root.nState.openSubPage("batteryWarning", {

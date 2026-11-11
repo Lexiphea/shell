@@ -134,7 +134,7 @@ PageBase {
             text: Tr.tr("Add action")
             onClicked: {
                 GlobalConfig.launcher.actions.insert({
-                    name: Tr.tr("New action"),
+                    name: Tr.mark("New action"),
                     icon: "bolt"
                 });
                 root.nState.openSubPage("launcherAction", {
