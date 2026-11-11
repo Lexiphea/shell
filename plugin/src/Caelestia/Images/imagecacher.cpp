@@ -9,6 +9,7 @@
 #include <qloggingcategory.h>
 #include <qmutex.h>
 #include <qsavefile.h>
+#include <qstandardpaths.h>
 #include <qthreadpool.h>
 
 #include <algorithm>
@@ -71,12 +72,8 @@ QString fillSuffix(ImageCacher::FillMode fillMode) {
 } // namespace
 
 const QString& ImageCacher::cacheDir() {
-    static const QString k_dir = [] {
-        QString cache = qEnvironmentVariable("XDG_CACHE_HOME");
-        if (cache.isEmpty())
-            cache = QDir::homePath() + u"/.cache"_s;
-        return cache + u"/caelestia/imagecache"_s;
-    }();
+    static const QString k_dir =
+        QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/caelestia/imagecache"_s;
     return k_dir;
 }
 

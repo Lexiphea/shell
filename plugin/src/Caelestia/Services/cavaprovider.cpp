@@ -3,6 +3,7 @@
 #include <qdir.h>
 #include <qfile.h>
 #include <qloggingcategory.h>
+#include <qstandardpaths.h>
 
 #include <cava/cavacore.h>
 #include <fftw3.h>
@@ -20,11 +21,9 @@ Q_LOGGING_CATEGORY(lcCava, "caelestia.services.cava", QtInfoMsg)
 using Qt::StringLiterals::operator""_s;
 
 QByteArray wisdomPath() {
-    QString cache = qEnvironmentVariable("XDG_CACHE_HOME");
-    if (cache.isEmpty())
-        cache = QDir::homePath() + u"/.cache"_s;
-    QDir().mkpath(cache + u"/caelestia"_s);
-    return QFile::encodeName(cache + u"/caelestia/fftw-wisdom"_s);
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/caelestia"_s;
+    QDir().mkpath(dir);
+    return QFile::encodeName(dir + u"/fftw-wisdom"_s);
 }
 
 } // namespace

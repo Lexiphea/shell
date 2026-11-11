@@ -5,6 +5,7 @@
 #include <qjsonarray.h>
 #include <qnetworkcookiejar.h>
 #include <qsavefile.h>
+#include <qstandardpaths.h>
 #include <qurlquery.h>
 
 #include <algorithm>
@@ -745,24 +746,14 @@ LyricsBackend Lyrics::backendFromKey(const QString& key) {
 }
 
 const QString& Lyrics::stateDir() {
-    static const QString k_dir = [] {
-        QString state = qEnvironmentVariable("XDG_STATE_HOME");
-        if (state.isEmpty()) {
-            state = QDir::homePath() + u"/.local/state"_s;
-        }
-        return state + u"/caelestia/lyrics"_s;
-    }();
+    static const QString k_dir =
+        QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + u"/caelestia/lyrics"_s;
     return k_dir;
 }
 
 const QString& Lyrics::cacheDir() {
-    static const QString k_dir = [] {
-        QString cache = qEnvironmentVariable("XDG_CACHE_HOME");
-        if (cache.isEmpty()) {
-            cache = QDir::homePath() + u"/.cache"_s;
-        }
-        return cache + u"/caelestia/lyrics"_s;
-    }();
+    static const QString k_dir =
+        QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/caelestia/lyrics"_s;
     return k_dir;
 }
 
