@@ -35,7 +35,7 @@ Scope {
         if (action === "lock")
             lock.lock.locked = true;
         else if (action === "unlock")
-            lock.lock.locked = false;
+            lock.lock.unlock();
         else if (typeof action === "string")
             Hypr.dispatch(action);
         else
