@@ -8,7 +8,6 @@ import Quickshell.Wayland
 import Caelestia.Config
 import qs.components
 import qs.services
-import qs.utils
 import qs.modules.nexus
 import qs.modules.windowinfo
 
@@ -46,12 +45,6 @@ Item {
     }
 
     function detach(mode: string): void {
-        if (mode === "audio") {
-            Exec.app(Config.general.apps.audio);
-            close();
-            return;
-        }
-
         setAnims(true);
         if (mode === "winfo") {
             detachedMode = mode;
