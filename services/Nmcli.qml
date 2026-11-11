@@ -877,15 +877,15 @@ Singleton {
                     delay(() => getWirelessDeviceDetails(), 500);
             } else {
                 root.wirelessDeviceDetails = null;
-                root.ethernetDeviceDetails = null;
             }
 
             getDeviceStatus(output => {
                 root.wirelessInterfaces = parseDeviceStatusOutput(output, "wifi");
                 applyEthernetStatus(output, () => {
-                    if (root.refCount > 0 && root.activeEthernet && root.activeEthernet.connected) {
+                    if (!root.activeEthernet)
+                        root.ethernetDeviceDetails = null;
+                    else if (root.refCount > 0)
                         delay(() => getEthernetDeviceDetails(root.activeEthernet.iface), 500);
-                    }
                 });
             });
         });
