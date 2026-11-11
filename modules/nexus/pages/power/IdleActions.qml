@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Caelestia.I18n
 import qs.components.controls
+import qs.utils
 
 // Idle timeout actions. The daemon treats "lock" and Hyprland dispatchers (strings) and commands
 // (lists, tried as session actions first) differently, so each kind keeps its own value type.
@@ -55,15 +56,6 @@ QtObject {
             command: "terminal"
         })
 
-    // The config only accepts a string or a QStringList, and plain JS arrays arrive as neither,
-    // so lists are passed through this typed property first
-    property list<string> listBuffer
-
-    function stringList(items: var): var {
-        listBuffer = items;
-        return listBuffer;
-    }
-
     // Value written for a built-in kind
     function preset(kind: string): var {
         if (kind === "none")
@@ -72,7 +64,7 @@ QtObject {
             return "lock";
         if (kind === "dpms")
             return "dpms off";
-        return stringList([kind]);
+        return Exec.fromText(kind); // The config takes a typed string list, not a JS array
     }
 
     function kindOf(action: var): string {
@@ -90,13 +82,13 @@ QtObject {
     }
 
     function toText(action: var): string {
-        return typeof action === "string" ? action : Array.from(action ?? []).join(" ");
+        return typeof action === "string" ? action : Exec.toText(action);
     }
 
     // Empty text clears the action
     function fromText(kind: string, text: string): var {
         const t = text.trim();
-        return kind === "dispatch" || !t ? t : stringList(t.split(/\s+/));
+        return kind === "dispatch" || !t ? t : Exec.fromText(t);
     }
 
     function label(action: var): string {

@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components.controls
+import qs.utils
 import qs.modules.nexus.common
 
 PageBase {
@@ -43,11 +44,11 @@ PageBase {
             StyledTextField {
                 Layout.fillWidth: true
                 placeholderText: Tr.tr("Command")
-                text: GlobalConfig.session.commands[actionRow.action].join(" ")
+                text: Exec.toText(GlobalConfig.session.commands[actionRow.action])
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                 onEditingFinished: {
-                    const command = text.trim().split(/\s+/).filter(Boolean);
-                    if (command.length && command.join(" ") !== GlobalConfig.session.commands[actionRow.action].join(" "))
+                    const command = Exec.fromText(text);
+                    if (command.length && Exec.toText(command) !== Exec.toText(GlobalConfig.session.commands[actionRow.action]))
                         GlobalConfig.session.commands[actionRow.action] = command;
                 }
             }

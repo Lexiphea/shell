@@ -7,6 +7,7 @@ import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.Services
 import qs.services
+import qs.utils
 import qs.modules.lock
 
 Scope {
@@ -37,8 +38,8 @@ Scope {
             lock.lock.locked = false;
         else if (typeof action === "string")
             Hypr.dispatch(action);
-        else if (!SessionManager.exec(action))
-            Quickshell.execDetached(action);
+        else
+            Exec.run(action);
     }
 
     Connections {

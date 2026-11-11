@@ -2,6 +2,7 @@ pragma Singleton
 
 import Quickshell
 import Quickshell.Io // Registers the type behind execDetached's object form
+import Caelestia.Services
 
 Singleton {
     // Set by systemd for processes it starts as a unit
@@ -16,5 +17,21 @@ Singleton {
             command: cmd,
             workingDirectory
         } : cmd);
+    }
+
+    // Runs a command from the config: session actions (e.g. suspend, logout) go to the session manager,
+    // anything else is launched
+    function run(command: list<string>): void {
+        if (!SessionManager.exec(command))
+            app(command);
+    }
+
+    // Commands are edited as one line of text and stored as argument lists
+    function toText(command: var): string {
+        return Array.from(command ?? []).join(" ");
+    }
+
+    function fromText(text: string): list<string> {
+        return text.trim().split(/\s+/).filter(Boolean);
     }
 }

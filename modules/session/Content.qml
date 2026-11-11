@@ -4,7 +4,6 @@ import QtQuick
 import Quickshell
 import Caelestia
 import Caelestia.Config
-import Caelestia.Services
 import qs.components
 import qs.components.controls
 import qs.services
@@ -101,8 +100,7 @@ Column {
             // The panel stays loaded while hidden and can keep focus, so ignore stray keys then
             if (!root.screenState.session)
                 return;
-            if (!SessionManager.exec(command))
-                Quickshell.execDetached(command);
+            Exec.run(command);
         }
 
         implicitWidth: Tokens.sizes.session.button

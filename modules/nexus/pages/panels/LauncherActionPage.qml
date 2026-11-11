@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.utils
 import qs.modules.nexus.common
 
 // Edits launcher.actions[nState.editingItemIndex]
@@ -74,8 +75,8 @@ PageBase {
             icon: "terminal"
             // TRANSLATORS: the words after "e.g." are literal commands, leave them untranslated
             supportingText: Tr.tr("Session actions run directly, e.g. reboot or suspend; also autocomplete wallpaper or setMode dark")
-            value: Array.from(root.action?.command ?? []).join(" ")
-            onEdited: text => root.action.command = text.trim().split(/\s+/).filter(Boolean)
+            value: Exec.toText(root.action?.command)
+            onEdited: text => root.action.command = Exec.fromText(text)
         }
 
         RowButton {
