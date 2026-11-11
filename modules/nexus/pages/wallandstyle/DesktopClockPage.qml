@@ -74,7 +74,7 @@ PageBase {
         SelectRow {
             label: Tr.tr("Position")
             menuItems: root.positionItems
-            active: root.positionItems.find(i => i.value === GlobalConfig.background.desktopClock.position) ?? root.positionItems[8]
+            active: root.positionItems.find(i => i.value === GlobalConfig.background.desktopClock.position) ?? null
             onSelected: item => GlobalConfig.background.desktopClock.position = item.value
         }
 

@@ -9,7 +9,6 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
-    // Ordered to match config::BarWorkspaceDisplay
     readonly property list<MenuItem> displayItems: [
         MenuItem {
             text: Tr.trCtx("Shapes", "workspace display")
@@ -25,7 +24,6 @@ PageBase {
         }
     ]
 
-    // Ordered to match config::BarWorkspaceCapitalisation
     readonly property list<MenuItem> capitalisationItems: [
         MenuItem {
             text: Tr.trCtx("As named", "workspace capitalisation")
@@ -138,7 +136,7 @@ PageBase {
             label: Tr.tr("Workspaces")
             subtext: Tr.tr("How each workspace is drawn")
             menuItems: root.displayItems
-            active: root.displayItems[Config.bar.workspaces.displayType]
+            active: root.displayItems.find(i => i.value === Config.bar.workspaces.displayType)
             onSelected: item => GlobalConfig.bar.workspaces.displayType = item.value
         }
 
@@ -147,7 +145,7 @@ PageBase {
             label: Tr.tr("Special workspaces")
             subtext: Tr.tr("How scratchpads and other special workspaces are drawn")
             menuItems: root.displayItems
-            active: root.displayItems[Config.bar.workspaces.specialDisplayType]
+            active: root.displayItems.find(i => i.value === Config.bar.workspaces.specialDisplayType)
             onSelected: item => GlobalConfig.bar.workspaces.specialDisplayType = item.value
         }
 
@@ -182,7 +180,7 @@ PageBase {
             label: Tr.tr("Name capitalisation")
             subtext: Tr.tr("Applies when a workspace shows its name")
             menuItems: root.capitalisationItems
-            active: root.capitalisationItems[Config.bar.workspaces.capitalisation]
+            active: root.capitalisationItems.find(i => i.value === Config.bar.workspaces.capitalisation)
             onSelected: item => GlobalConfig.bar.workspaces.capitalisation = item.value
         }
     }

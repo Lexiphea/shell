@@ -38,7 +38,7 @@ ColumnLayout {
             if (!cfg)
                 return;
             root.method = cfg.method;
-            methodSelect.active = cfg.method === "manual" ? manualItem : (cfg.method === "auto-dns" ? autoDnsItem : autoItem);
+            methodSelect.active = methodSelect.menuItems.find(i => i.value === cfg.method) ?? methodSelect.menuItems[0]; // Other methods show as automatic
             addressField.text = cfg.address;
             gatewayField.text = cfg.gateway;
             dnsField.text = cfg.dns;
@@ -87,30 +87,24 @@ ColumnLayout {
         first: true
         last: root.method === "auto"
         label: Tr.tr("IP assignment")
-        // TRANSLATORS: DHCP and DNS are protocol names, leave them untranslated
-        fallbackText: Tr.tr("Automatic (DHCP)")
-        fallbackIcon: "lan"
-
-        onSelected: item => root.method = item === manualItem ? "manual" : (item === autoDnsItem ? "auto-dns" : "auto")
+        onSelected: item => root.method = item.value
 
         menuItems: [
             MenuItem {
-                id: autoItem
-
                 icon: "lan"
+                // TRANSLATORS: DHCP and DNS are protocol names, leave them untranslated
                 text: Tr.tr("Automatic (DHCP)")
+                value: "auto"
             },
             MenuItem {
-                id: autoDnsItem
-
                 icon: "dns"
                 text: Tr.tr("Automatic, DNS only")
+                value: "auto-dns"
             },
             MenuItem {
-                id: manualItem
-
                 icon: "edit"
                 text: Tr.trCtx("Manual", "ip configuration method")
+                value: "manual"
             }
         ]
 
