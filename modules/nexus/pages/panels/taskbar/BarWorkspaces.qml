@@ -9,6 +9,7 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
+    readonly property bool textDisplay: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
     readonly property list<MenuItem> displayItems: [
         MenuItem {
             text: Tr.trCtx("Shapes", "workspace display")
@@ -141,7 +142,7 @@ PageBase {
         }
 
         SelectRow {
-            last: Config.bar.workspaces.displayType !== BarWorkspaceDisplay.Text
+            last: !root.textDisplay
             label: Tr.tr("Special workspaces")
             subtext: Tr.tr("How scratchpads and other special workspaces are drawn")
             menuItems: root.displayItems
@@ -151,7 +152,7 @@ PageBase {
 
         // Labels only apply to the text display; empty labels fall back to the workspace name
         TextFieldRow {
-            visible: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
+            visible: root.textDisplay
             label: Tr.tr("Label")
             supportingText: Tr.tr("Shown for every workspace; leave empty to show its name")
             value: GlobalConfig.bar.workspaces.label
@@ -159,7 +160,7 @@ PageBase {
         }
 
         TextFieldRow {
-            visible: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
+            visible: root.textDisplay
             label: Tr.tr("Occupied label")
             supportingText: Tr.tr("Shown for workspaces with windows")
             value: GlobalConfig.bar.workspaces.occupiedLabel
@@ -167,7 +168,7 @@ PageBase {
         }
 
         TextFieldRow {
-            visible: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
+            visible: root.textDisplay
             label: Tr.tr("Active label")
             supportingText: Tr.tr("Shown for the focused workspace")
             value: GlobalConfig.bar.workspaces.activeLabel
@@ -175,7 +176,7 @@ PageBase {
         }
 
         SelectRow {
-            visible: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
+            visible: root.textDisplay
             last: true
             label: Tr.tr("Name capitalisation")
             subtext: Tr.tr("Applies when a workspace shows its name")

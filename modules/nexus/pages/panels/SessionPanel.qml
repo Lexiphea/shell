@@ -11,50 +11,6 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
-    component ActionRow: ConnectedRect {
-        id: actionRow
-
-        // Key into session.icons and session.commands
-        required property string action
-
-        Layout.fillWidth: true
-        implicitHeight: actionLayout.implicitHeight + Tokens.padding.medium * 2
-
-        RowLayout {
-            id: actionLayout
-
-            anchors.fill: parent
-            anchors.margins: Tokens.padding.medium
-            anchors.leftMargin: Tokens.padding.largeIncreased
-            anchors.rightMargin: Tokens.padding.largeIncreased
-            spacing: Tokens.spacing.small
-
-            StyledTextField {
-                Layout.preferredWidth: parent.width * 0.35
-                placeholderText: Tr.tr("Icon")
-                leadingIcon: text
-                text: GlobalConfig.session.icons[actionRow.action]
-                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                onEditingFinished: {
-                    if (text && text !== GlobalConfig.session.icons[actionRow.action])
-                        GlobalConfig.session.icons[actionRow.action] = text;
-                }
-            }
-
-            StyledTextField {
-                Layout.fillWidth: true
-                placeholderText: Tr.tr("Command")
-                text: Exec.toText(GlobalConfig.session.commands[actionRow.action])
-                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                onEditingFinished: {
-                    const command = Exec.fromText(text);
-                    if (command.length && Exec.toText(command) !== Exec.toText(GlobalConfig.session.commands[actionRow.action]))
-                        GlobalConfig.session.commands[actionRow.action] = command;
-                }
-            }
-        }
-    }
-
     title: Tr.tr("Session menu")
 
     ColumnLayout {
@@ -140,6 +96,50 @@ PageBase {
             first: true
             last: true
             action: "reboot"
+        }
+    }
+
+    component ActionRow: ConnectedRect {
+        id: actionRow
+
+        // Key into session.icons and session.commands
+        required property string action
+
+        Layout.fillWidth: true
+        implicitHeight: actionLayout.implicitHeight + Tokens.padding.medium * 2
+
+        RowLayout {
+            id: actionLayout
+
+            anchors.fill: parent
+            anchors.margins: Tokens.padding.medium
+            anchors.leftMargin: Tokens.padding.largeIncreased
+            anchors.rightMargin: Tokens.padding.largeIncreased
+            spacing: Tokens.spacing.small
+
+            StyledTextField {
+                Layout.preferredWidth: parent.width * 0.35
+                placeholderText: Tr.tr("Icon")
+                leadingIcon: text
+                text: GlobalConfig.session.icons[actionRow.action]
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                onEditingFinished: {
+                    if (text && text !== GlobalConfig.session.icons[actionRow.action])
+                        GlobalConfig.session.icons[actionRow.action] = text;
+                }
+            }
+
+            StyledTextField {
+                Layout.fillWidth: true
+                placeholderText: Tr.tr("Command")
+                text: Exec.toText(GlobalConfig.session.commands[actionRow.action])
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                onEditingFinished: {
+                    const command = Exec.fromText(text);
+                    if (command.length && Exec.toText(command) !== Exec.toText(GlobalConfig.session.commands[actionRow.action]))
+                        GlobalConfig.session.commands[actionRow.action] = command;
+                }
+            }
         }
     }
 }

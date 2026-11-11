@@ -13,7 +13,7 @@ PageBase {
     readonly property var timeout: GlobalConfig.general.idle.timeouts.at(index)
     // Kept separately so a custom kind can be picked before its text is entered
     property string kind: IdleActions.kindOf(timeout?.idleAction)
-    readonly property bool custom: kind === "dispatch" || kind === "command"
+    readonly property bool custom: IdleActions.isCustom(kind)
 
     title: Tr.tr("Idle timeout")
 
@@ -56,7 +56,7 @@ PageBase {
                 if (root.custom)
                     return;
                 root.timeout.idleAction = IdleActions.preset(item.value);
-                root.timeout.returnAction = item.value === "dpms" ? "dpms on" : "";
+                root.timeout.returnAction = IdleActions.presetReturn(item.value);
             }
         }
 

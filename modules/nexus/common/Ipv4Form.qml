@@ -218,10 +218,7 @@ ColumnLayout {
             implicitWidth: applyMetrics.width + Tokens.padding.extraLarge * 2
             implicitHeight: applyMetrics.height + Tokens.padding.medium * 2
 
-            onClicked: {
-                if (!root.saving)
-                    root.save();
-            }
+            onClicked: root.save()
 
             TextMetrics {
                 id: applyMetrics

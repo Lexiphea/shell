@@ -14,17 +14,18 @@ ColumnLayout {
 
     required property NexusState nState
 
-    spacing: Tokens.spacing.large
-
     function openResult(entry: var): void {
         root.nState.navigate(entry.page, entry.subPages);
         searchBar.clear();
         searchBar.focus = false;
     }
 
+    spacing: Tokens.spacing.large
+
     SearchBar {
         id: searchBar
 
+        readonly property bool searching: text.trim() !== ""
         readonly property list<var> results: SearchIndex.search(text)
 
         Layout.fillWidth: true
@@ -55,14 +56,14 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.topMargin: -topMargin
         Layout.bottomMargin: -bottomMargin
-        visible: searchBar.text.trim() !== ""
+        visible: searchBar.searching
         results: searchBar.results
         onActivated: entry => root.openResult(entry)
     }
 
     NavLocations {
         Layout.fillWidth: true
-        visible: searchBar.text.trim() === ""
+        visible: !searchBar.searching
         Layout.fillHeight: true
         Layout.topMargin: -topMargin
         Layout.bottomMargin: -bottomMargin

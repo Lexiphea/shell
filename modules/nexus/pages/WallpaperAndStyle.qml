@@ -13,10 +13,6 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
-    function status(enabled: bool): string {
-        return enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status");
-    }
-
     // The empty and "caelestia" values are presets; anything else is a custom icon name or path
     property bool customLogo: !["", "caelestia"].includes(GlobalConfig.general.logo)
 
@@ -34,6 +30,10 @@ PageBase {
             value: "custom"
         }
     ]
+
+    function status(enabled: bool): string {
+        return enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status");
+    }
 
     title: Tr.tr("Wallpaper & style")
 
@@ -266,7 +266,7 @@ PageBase {
                 last: true
                 label: Tr.tr("Icon name or image path")
                 icon: "image"
-                value: root.customLogo ? GlobalConfig.general.logo : ""
+                value: GlobalConfig.general.logo
                 onEdited: text => GlobalConfig.general.logo = text.trim()
             }
 

@@ -67,6 +67,16 @@ QtObject {
         return Exec.fromText(kind); // The config takes a typed string list, not a JS array
     }
 
+    // What undoes a built-in kind when the user is active again
+    function presetReturn(kind: string): string {
+        return kind === "dpms" ? "dpms on" : "";
+    }
+
+    // Kinds whose value the user types
+    function isCustom(kind: string): bool {
+        return kind === "dispatch" || kind === "command";
+    }
+
     function kindOf(action: var): string {
         if (!action || action.length === 0)
             return "none";
@@ -93,7 +103,7 @@ QtObject {
 
     function label(action: var): string {
         const kind = kindOf(action);
-        return kind === "dispatch" || kind === "command" ? toText(action) : item(kind).text;
+        return isCustom(kind) ? toText(action) : item(kind).text;
     }
 
     function duration(seconds: int): string {
