@@ -68,5 +68,6 @@ ColumnLayout {
         Layout.topMargin: -topMargin
         Layout.bottomMargin: -bottomMargin
         nState: root.nState
+        pages: PageRegistry.pages
     }
 }

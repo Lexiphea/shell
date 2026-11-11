@@ -6,13 +6,13 @@ import Caelestia.Config
 import qs.components
 import qs.components.containers
 import qs.services
-import qs.modules.nexus
 import qs.modules.nexus.common
 
 VerticalFadeFlickable {
     id: root
 
     required property NexusState nState
+    required property list<var> pages // The page registry's entries
 
     topMargin: Tokens.padding.large
     bottomMargin: Tokens.padding.large
@@ -32,7 +32,7 @@ VerticalFadeFlickable {
         Repeater {
             id: list
 
-            model: PageRegistry.pages
+            model: root.pages
 
             StyledRect {
                 id: item
@@ -41,8 +41,8 @@ VerticalFadeFlickable {
                 required property int index
 
                 readonly property bool isCurrentPage: index === root.nState.currentPageIdx
-                readonly property bool isCategoryStart: index === 0 || PageRegistry.pages[index - 1].category !== modelData.category
-                readonly property bool isCategoryEnd: index === list.model.length - 1 || PageRegistry.pages[index + 1].category !== modelData.category
+                readonly property bool isCategoryStart: index === 0 || root.pages[index - 1].category !== modelData.category
+                readonly property bool isCategoryEnd: index === list.model.length - 1 || root.pages[index + 1].category !== modelData.category
 
                 Layout.fillWidth: true
                 Layout.topMargin: index !== 0 && isCategoryStart ? Tokens.spacing.medium : 0
