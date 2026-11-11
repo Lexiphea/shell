@@ -173,10 +173,6 @@ PageBase {
                     icon: "label"
                 }
             ]
-            newItem: ({
-                    from: "",
-                    to: ""
-                })
             addLabel: Tr.tr("Rename a player")
         }
 

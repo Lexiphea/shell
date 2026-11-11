@@ -118,11 +118,6 @@ PageBase {
                     icon: "folder"
                 }
             ]
-            newItem: ({
-                    id: "",
-                    icon: "",
-                    image: ""
-                })
             addLabel: Tr.tr("Replace an icon")
         }
     }

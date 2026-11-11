@@ -51,13 +51,6 @@ PageBase {
         ];
     }
 
-    readonly property var newRule: ({
-            icon: "",
-            name: "",
-            regex: "",
-            flags: ""
-        })
-
     title: Tr.tr("Icon rules")
 
     ColumnLayout {
@@ -92,10 +85,9 @@ PageBase {
 
         ObjectListEditor {
             columns: 2
+            addLabel: Tr.tr("Add rule")
             list: GlobalConfig.bar.workspaces.workspaceIcons
             fields: root.ruleFields(Tr.tr("Workspace name"))
-            newItem: root.newRule
-            addLabel: Tr.tr("Add rule")
         }
 
         // Special workspaces
@@ -105,11 +97,10 @@ PageBase {
 
         ObjectListEditor {
             columns: 2
+            addLabel: Tr.tr("Add rule")
             list: GlobalConfig.bar.workspaces.specialWorkspaceIcons
             // TRANSLATORS: the name of a special workspace, without the "special:" prefix
             fields: root.ruleFields(Tr.tr("Workspace name"))
-            newItem: root.newRule
-            addLabel: Tr.tr("Add rule")
         }
 
         // Windows
@@ -128,10 +119,9 @@ PageBase {
 
         ObjectListEditor {
             columns: 2
+            addLabel: Tr.tr("Add rule")
             list: GlobalConfig.bar.workspaces.windowIcons
             fields: root.ruleFields(Tr.tr("Window class"))
-            newItem: root.newRule
-            addLabel: Tr.tr("Add rule")
         }
     }
 }

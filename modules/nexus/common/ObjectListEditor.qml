@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
-import qs.components
 import qs.components.controls
 import qs.services
 import qs.modules.nexus.common
@@ -17,7 +16,6 @@ ColumnLayout {
     required property var list // Config list node: values, at(), insert(), remove()
     required property list<var> fields
     property int columns: fields.length
-    property var newItem: ({})
     property alias addLabel: addRow.text
 
     Layout.fillWidth: true
@@ -92,6 +90,11 @@ ColumnLayout {
         first: root.list.values.length === 0
         last: true
         icon: "add"
-        onClicked: root.list.insert(root.newItem)
+        onClicked: {
+            const item = {};
+            for (const field of root.fields)
+                item[field.key] = "";
+            root.list.insert(item);
+        }
     }
 }
