@@ -1,12 +1,9 @@
-import QtQml
 import Quickshell
-import qs.services
 
 PersistentProperties {
     required property ShellScreen modelData
 
-    readonly property bool focused: Hypr.monitorFor(modelData) === Hypr.focusedMonitor
-    // Panels preload once the monitor has had focus and stay loaded, so moving between monitors doesn't rebuild them
+    // Set by ShellState once the monitor has had focus. Panels preload then and stay loaded, so moving between monitors doesn't rebuild them
     property bool preload
 
     // Drawer visibilities
@@ -21,13 +18,4 @@ PersistentProperties {
     // Dashboard state
     property int dashboardTab
     property date dashboardDate: new Date()
-
-    onFocusedChanged: {
-        if (focused)
-            preload = true;
-    }
-    Component.onCompleted: {
-        if (focused)
-            preload = true;
-    }
 }

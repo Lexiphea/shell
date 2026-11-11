@@ -50,7 +50,19 @@ Singleton {
 
         model: Screens.screens
 
-        ScreenState {}
+        ScreenState {
+            // Not a drawer: daemons/Shortcuts.qml leaves it and preload out of the drawer list by name
+            readonly property bool focused: Hypr.monitorFor(modelData) === Hypr.focusedMonitor
+
+            onFocusedChanged: {
+                if (focused)
+                    preload = true;
+            }
+            Component.onCompleted: {
+                if (focused)
+                    preload = true;
+            }
+        }
     }
 
     Variants {
