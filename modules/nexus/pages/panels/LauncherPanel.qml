@@ -123,7 +123,9 @@ PageBase {
             onItemMoved: (from, to) => GlobalConfig.launcher.actions.move(from, to)
             onItemRemoved: index => GlobalConfig.launcher.actions.remove(index)
             onItemToggled: (index, checked) => GlobalConfig.launcher.actions.at(index).enabled = checked
-            onItemClicked: index => root.nState.openItem(15, index)
+            onItemClicked: index => root.nState.openSubPage("launcherAction", {
+                    index
+                })
         }
 
         RowButton {
@@ -135,7 +137,9 @@ PageBase {
                     name: Tr.tr("New action"),
                     icon: "bolt"
                 });
-                root.nState.openItem(15, GlobalConfig.launcher.actions.values.length - 1);
+                root.nState.openSubPage("launcherAction", {
+                    index: GlobalConfig.launcher.actions.values.length - 1
+                });
             }
         }
     }

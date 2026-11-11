@@ -6,6 +6,7 @@ import qs.components
 import qs.components.controls
 import qs.services
 import qs.modules.nexus
+import qs.modules.nexus.common
 import qs.modules.nexus.navpane
 
 ColumnLayout {
@@ -16,8 +17,7 @@ ColumnLayout {
     spacing: Tokens.spacing.large
 
     function openResult(entry: var): void {
-        // Copied into a JS array: the list stored in the index converts to an empty list<int>
-        root.nState.navigate(entry.page, [...entry.subPages]);
+        root.nState.navigate(entry.page, entry.subPages);
         searchBar.clear();
         searchBar.focus = false;
     }

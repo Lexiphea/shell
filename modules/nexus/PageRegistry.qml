@@ -9,6 +9,7 @@ QtObject {
     readonly property list<var> pages: [
         // Appearance
         {
+            id: "wallpaper",
             label: Tr.tr("Wallpaper & style"),
             icon: "palette",
             description: Tr.tr("Wallpaper, fonts, colours"),
@@ -24,12 +25,14 @@ QtObject {
         //     category: "connectivity"
         // },
         {
+            id: "network",
             label: Tr.tr("Network"),
             icon: "wifi",
             description: Tr.tr("Wi-Fi, ethernet, VPN"),
             category: "connectivity"
         },
         {
+            id: "bluetooth",
             label: Tr.tr("Connected devices"),
             icon: "devices_other",
             description: Tr.tr("Bluetooth, pairing"),
@@ -37,6 +40,7 @@ QtObject {
             noFill: true
         },
         {
+            id: "audio",
             label: Tr.tr("Audio"),
             icon: "volume_up",
             description: Tr.tr("App volumes, sound devices"),
@@ -45,30 +49,35 @@ QtObject {
 
         // Shell
         {
+            id: "panels",
             label: Tr.tr("Panels"),
             icon: "dock_to_bottom",
             description: Tr.tr("Taskbar, dashboard, session menu, lock screen"),
             category: "shell"
         },
         {
+            id: "apps",
             label: Tr.tr("Apps"),
             icon: "apps",
             description: Tr.tr("Default apps, favourites, hidden apps"),
             category: "shell"
         },
         {
+            id: "services",
             label: Tr.tr("Services"),
             icon: "build",
             description: Tr.tr("Poll intervals, lyrics backend"),
             category: "shell"
         },
         {
+            id: "power",
             label: Tr.tr("Power"),
             icon: "battery_charging_full",
             description: Tr.tr("Idle timeouts, battery warnings"),
             category: "shell"
         },
         {
+            id: "language",
             label: Tr.tr("Language & region"),
             icon: "globe",
             description: Tr.tr("UI language, weather location, display units"),
@@ -77,6 +86,7 @@ QtObject {
 
         // About
         {
+            id: "about",
             label: Tr.tr("About"),
             icon: "info",
             description: Tr.tr("System information, credits"),

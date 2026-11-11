@@ -64,7 +64,9 @@ PageBase {
                 // TRANSLATORS: %1 is a duration, e.g. 3 min
                 text: Tr.tr("After %1").arg(IdleActions.duration(modelData.timeout))
                 subtext: (modelData.enabled ?? true) ? IdleActions.label(modelData.idleAction) : Tr.tr("Off")
-                onClicked: root.nState.openItem(1, index)
+                onClicked: root.nState.openSubPage("idleTimeout", {
+                    index
+                })
             }
         }
 
@@ -78,7 +80,9 @@ PageBase {
                     timeout: 300,
                     idleAction: "lock"
                 });
-                root.nState.openItem(1, GlobalConfig.general.idle.timeouts.values.length - 1);
+                root.nState.openSubPage("idleTimeout", {
+                    index: GlobalConfig.general.idle.timeouts.values.length - 1
+                });
             }
         }
 
@@ -113,7 +117,9 @@ PageBase {
                 text: modelData.title || Tr.tr("Battery warning")
                 // TRANSLATORS: %1 is a battery percentage
                 subtext: Tr.tr("At %1%").arg(modelData.level)
-                onClicked: root.nState.openItem(2, index)
+                onClicked: root.nState.openSubPage("batteryWarning", {
+                    index
+                })
             }
         }
 
@@ -128,7 +134,9 @@ PageBase {
                     title: Tr.tr("Low battery"),
                     icon: "battery_android_alert"
                 });
-                root.nState.openItem(2, GlobalConfig.general.battery.warnLevels.values.length - 1);
+                root.nState.openSubPage("batteryWarning", {
+                    index: GlobalConfig.general.battery.warnLevels.values.length - 1
+                });
             }
         }
     }

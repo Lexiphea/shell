@@ -7,7 +7,6 @@ import Caelestia.I18n
 import qs.components
 import qs.components.containers
 import qs.services
-import qs.modules.nexus
 
 VerticalFadeFlickable {
     id: root
@@ -94,7 +93,7 @@ VerticalFadeFlickable {
                             color: Colours.palette.m3onSecondaryContainer
                             fontStyle: Tokens.font.icon.builders.medium.weight(Font.Medium).build()
                             grade: 25
-                            fill: 1
+                            fill: item.modelData.noFill ? 0 : 1
                         }
                     }
 

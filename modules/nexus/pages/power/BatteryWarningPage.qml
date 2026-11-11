@@ -6,14 +6,13 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus.common
 
-// Edits general.battery.warnLevels[nState.editingItemIndex]
 PageBase {
     id: root
 
-    readonly property var warning: GlobalConfig.general.battery.warnLevels.at(root.nState.editingItemIndex)
+    required property int index // Into general.battery.warnLevels
+    readonly property var warning: GlobalConfig.general.battery.warnLevels.at(index)
 
     title: Tr.tr("Battery warning")
-    isSubPage: true
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -79,9 +78,8 @@ PageBase {
             icon: "delete"
             text: Tr.tr("Delete warning")
             onClicked: {
-                const index = root.nState.editingItemIndex;
                 root.nState.closeSubPage();
-                GlobalConfig.general.battery.warnLevels.remove(index);
+                GlobalConfig.general.battery.warnLevels.remove(root.index);
             }
         }
     }

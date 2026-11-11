@@ -6,17 +6,16 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus.common
 
-// Edits general.idle.timeouts[nState.editingItemIndex]
 PageBase {
     id: root
 
-    readonly property var timeout: GlobalConfig.general.idle.timeouts.at(root.nState.editingItemIndex)
+    required property int index // Into general.idle.timeouts
+    readonly property var timeout: GlobalConfig.general.idle.timeouts.at(index)
     // Kept separately so a custom kind can be picked before its text is entered
     property string kind: IdleActions.kindOf(timeout?.idleAction)
     readonly property bool custom: kind === "dispatch" || kind === "command"
 
     title: Tr.tr("Idle timeout")
-    isSubPage: true
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -113,9 +112,8 @@ PageBase {
             icon: "delete"
             text: Tr.tr("Delete timeout")
             onClicked: {
-                const index = root.nState.editingItemIndex;
                 root.nState.closeSubPage();
-                GlobalConfig.general.idle.timeouts.remove(index);
+                GlobalConfig.general.idle.timeouts.remove(root.index);
             }
         }
     }

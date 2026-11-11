@@ -7,14 +7,13 @@ import Caelestia.I18n
 import qs.utils
 import qs.modules.nexus.common
 
-// Edits launcher.actions[nState.editingItemIndex]
 PageBase {
     id: root
 
-    readonly property var action: GlobalConfig.launcher.actions.at(root.nState.editingItemIndex)
+    required property int index // Into launcher.actions
+    readonly property var action: GlobalConfig.launcher.actions.at(index)
 
     title: Tr.tr("Launcher action")
-    isSubPage: true
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -86,9 +85,8 @@ PageBase {
             icon: "delete"
             text: Tr.tr("Delete action")
             onClicked: {
-                const index = root.nState.editingItemIndex;
                 root.nState.closeSubPage();
-                GlobalConfig.launcher.actions.remove(index);
+                GlobalConfig.launcher.actions.remove(root.index);
             }
         }
     }

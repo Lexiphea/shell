@@ -9,7 +9,6 @@ import qs.components
 import qs.components.controls
 import qs.components.misc
 import qs.services
-import qs.modules.nexus
 import qs.modules.nexus.common
 
 ColumnLayout {
@@ -107,10 +106,9 @@ ColumnLayout {
 
             // Tap opens the detail page for this interface.
             StateLayer {
-                onClicked: {
-                    root.nState.selectedEthernetInterface = ethRow.modelData.iface;
-                    root.nState.openSubPage(1);
-                }
+                onClicked: root.nState.openSubPage("ethernet", {
+                    ifaceName: ethRow.modelData.iface
+                })
             }
 
             RowLayout {

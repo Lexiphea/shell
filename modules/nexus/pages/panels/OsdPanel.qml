@@ -10,7 +10,6 @@ PageBase {
     id: root
 
     title: Tr.tr("On-screen display")
-    isSubPage: true
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter

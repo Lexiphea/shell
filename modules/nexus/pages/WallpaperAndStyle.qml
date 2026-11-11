@@ -112,7 +112,7 @@ PageBase {
             horizontalPadding: Tokens.padding.extraLarge
             verticalPadding: Tokens.padding.medium
             disabled: !Config.background.wallpaperEnabled
-            onClicked: root.nState.openSubPage(1) // Wallpaper page
+            onClicked: root.nState.openSubPage("wallpapers")
         }
 
         ColumnLayout {
@@ -280,7 +280,7 @@ PageBase {
                 icon: "schedule"
                 text: Tr.tr("Desktop clock")
                 subtext: root.status(Config.background.desktopClock.enabled)
-                onClicked: root.nState.openSubPage(3)
+                onClicked: root.nState.openSubPage("desktopClock")
             }
 
             NavRow {
@@ -288,7 +288,7 @@ PageBase {
                 icon: "graphic_eq"
                 text: Tr.tr("Audio visualiser")
                 subtext: root.status(Config.background.visualiser.enabled)
-                onClicked: root.nState.openSubPage(4)
+                onClicked: root.nState.openSubPage("visualiser")
             }
         }
     }

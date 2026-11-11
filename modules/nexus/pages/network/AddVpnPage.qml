@@ -11,11 +11,10 @@ import qs.services
 import qs.utils
 import qs.modules.nexus.common
 
-// Add or edit a VPN provider. editingVpnIndex (-1 = add) is read from NexusState.
 PageBase {
     id: root
 
-    readonly property int editIndex: nState.editingVpnIndex
+    property int editIndex: -1 // Provider to edit, -1 to add one
     readonly property bool editing: editIndex >= 0
     readonly property var existing: editing ? (VPN.providerById(VPN.providerIdAt(editIndex)) ?? null) : null
 

@@ -157,8 +157,9 @@ PageBase {
                             }
                             onClicked: {
                                 if (entry.parentDir !== Paths.wallsdir) {
-                                    root.nState.selectedWallpaperCategory = Wallpapers.getCategoryFor(entry);
-                                    root.nState.openSubPage(2); // Category page
+                                    root.nState.openSubPage("wallpaperCategory", {
+                                        category: Wallpapers.getCategoryFor(entry)
+                                    });
                                 } else {
                                     Wallpapers.setWallpaper(entry.path);
                                     root.nState.closeSubPage();

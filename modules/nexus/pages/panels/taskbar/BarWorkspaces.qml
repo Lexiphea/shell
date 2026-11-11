@@ -131,7 +131,7 @@ PageBase {
             icon: "interests"
             text: Tr.tr("Icon rules")
             subtext: Tr.tr("Icons for workspaces, special workspaces and windows")
-            onClicked: root.nState.openSubPage(14)
+            onClicked: root.nState.openSubPage("iconRules")
         }
 
         SelectRow {

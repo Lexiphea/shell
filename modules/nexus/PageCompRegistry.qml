@@ -16,24 +16,33 @@ import qs.modules.nexus.pages.panels.taskbar
 QtObject {
     id: root
 
+    // Same order as PageRegistry.pages
     readonly property list<Component> pageComps: [
         // Appearance
         Component {
             // Wallpaper & style
             StackPage {
-                Component {
+                SubPage {
                     WallpaperAndStyle {}
                 }
-                Component {
+                SubPage {
+                    name: "wallpapers"
+
                     WallpaperSelect {}
                 }
-                Component {
+                SubPage {
+                    name: "wallpaperCategory"
+
                     WallpaperCategory {}
                 }
-                Component {
+                SubPage {
+                    name: "desktopClock"
+
                     DesktopClockPage {}
                 }
-                Component {
+                SubPage {
+                    name: "visualiser"
+
                     VisualiserPage {}
                 }
             }
@@ -43,25 +52,37 @@ QtObject {
         Component {
             // Network
             StackPage {
-                Component {
+                SubPage {
                     NetworkPage {}
                 }
-                Component {
+                SubPage {
+                    name: "ethernet"
+
                     EthernetDetailPage {}
                 }
-                Component {
+                SubPage {
+                    name: "addNetwork"
+
                     AddNetworkPage {}
                 }
-                Component {
+                SubPage {
+                    name: "network"
+
                     NetworkDetailPage {}
                 }
-                Component {
+                SubPage {
+                    name: "vpn"
+
                     AddVpnPage {}
                 }
-                Component {
+                SubPage {
+                    name: "allNetworks"
+
                     AllNetworksPage {}
                 }
-                Component {
+                SubPage {
+                    name: "savedNetworks"
+
                     SavedNetworksPage {}
                 }
             }
@@ -69,13 +90,17 @@ QtObject {
         Component {
             // Bluetooth
             StackPage {
-                Component {
+                SubPage {
                     BluetoothPage {}
                 }
-                Component {
+                SubPage {
+                    name: "device"
+
                     BtDeviceInfo {}
                 }
-                Component {
+                SubPage {
+                    name: "pairing"
+
                     BluetoothPairing {}
                 }
             }
@@ -83,10 +108,12 @@ QtObject {
         Component {
             // Audio
             StackPage {
-                Component {
+                SubPage {
                     AudioPage {}
                 }
-                Component {
+                SubPage {
+                    name: "appVolumes"
+
                     AppVolumes {}
                 }
             }
@@ -96,60 +123,89 @@ QtObject {
         Component {
             // Panels
             StackPage {
-                Component {
+                SubPage {
                     PanelsPage {}
                 }
-                Component {
+                SubPage {
+                    name: "dashboard"
+
                     DashboardPanel {}
                 }
-                Component {
+                SubPage {
+                    name: "taskbar"
+
                     TaskbarPanel {}
                 }
-                Component {
+                SubPage {
+                    name: "launcher"
+
                     LauncherPanel {}
                 }
-                Component {
+                SubPage {
+                    name: "sidebar"
+
                     SidebarPanel {}
                 }
-                Component {
+                SubPage {
+                    name: "utilities"
+
                     UtilitiesPanel {}
                 }
 
                 // Taskbar component sub-pages
-                Component {
+                SubPage {
+                    name: "workspaces"
+
                     BarWorkspaces {}
                 }
-                Component {
+                SubPage {
+                    name: "activeWindow"
+
                     BarActiveWindow {}
                 }
-                Component {
+                SubPage {
+                    name: "tray"
+
                     BarTray {}
                 }
-                Component {
+                SubPage {
+                    name: "statusIcons"
+
                     BarStatusIcons {}
                 }
-                Component {
+                SubPage {
+                    name: "clock"
+
                     BarClock {}
                 }
 
-                // Other panels (appended so the taskbar sub-page indices stay stable)
-                Component {
+                SubPage {
+                    name: "session"
+
                     SessionPanel {}
                 }
-                Component {
+                SubPage {
+                    name: "osd"
+
                     OsdPanel {}
                 }
-                Component {
+                SubPage {
+                    name: "lock"
+
                     LockPanel {}
                 }
 
                 // Workspaces sub-page
-                Component {
+                SubPage {
+                    name: "iconRules"
+
                     BarIconRules {}
                 }
 
                 // Launcher sub-page
-                Component {
+                SubPage {
+                    name: "launcherAction"
+
                     LauncherActionPage {}
                 }
             }
@@ -157,13 +213,17 @@ QtObject {
         Component {
             // Apps
             StackPage {
-                Component {
+                SubPage {
                     AppsPage {}
                 }
-                Component {
+                SubPage {
+                    name: "allApps"
+
                     AllApps {}
                 }
-                Component {
+                SubPage {
+                    name: "app"
+
                     AppInfo {}
                 }
             }
@@ -171,10 +231,12 @@ QtObject {
         Component {
             // Services
             StackPage {
-                Component {
+                SubPage {
                     ServicesPage {}
                 }
-                Component {
+                SubPage {
+                    name: "notifications"
+
                     NotificationsPage {}
                 }
             }
@@ -182,13 +244,17 @@ QtObject {
         Component {
             // Power
             StackPage {
-                Component {
+                SubPage {
                     PowerPage {}
                 }
-                Component {
+                SubPage {
+                    name: "idleTimeout"
+
                     IdleTimeoutPage {}
                 }
-                Component {
+                SubPage {
+                    name: "batteryWarning"
+
                     BatteryWarningPage {}
                 }
             }
@@ -196,7 +262,7 @@ QtObject {
         Component {
             // Language & region
             StackPage {
-                Component {
+                SubPage {
                     LanguageAndRegion {}
                 }
             }
@@ -205,7 +271,7 @@ QtObject {
         // About
         Component {
             StackPage {
-                Component {
+                SubPage {
                     AboutPage {}
                 }
             }

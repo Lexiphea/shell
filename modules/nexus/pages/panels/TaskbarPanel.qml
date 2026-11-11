@@ -111,28 +111,28 @@ PageBase {
             icon: "workspaces"
             text: Tr.tr("Workspaces")
             subtext: Tr.tr("Indicators, labels, window icons")
-            onClicked: root.nState.openSubPage(6)
+            onClicked: root.nState.openSubPage("workspaces")
         }
 
         NavRow {
             icon: "web_asset"
             text: Tr.tr("Active window")
             subtext: Tr.tr("Title display, popout")
-            onClicked: root.nState.openSubPage(7)
+            onClicked: root.nState.openSubPage("activeWindow")
         }
 
         NavRow {
             icon: "widgets"
             text: Tr.tr("Tray")
             subtext: Tr.tr("System tray icons")
-            onClicked: root.nState.openSubPage(8)
+            onClicked: root.nState.openSubPage("tray")
         }
 
         NavRow {
             icon: "signal_cellular_alt"
             text: Tr.tr("Status icons")
             subtext: Tr.tr("Visible indicators")
-            onClicked: root.nState.openSubPage(9)
+            onClicked: root.nState.openSubPage("statusIcons")
         }
 
         NavRow {
@@ -140,7 +140,7 @@ PageBase {
             icon: "schedule"
             text: Tr.tr("Clock")
             subtext: Tr.tr("Date, icon, background")
-            onClicked: root.nState.openSubPage(10)
+            onClicked: root.nState.openSubPage("clock")
         }
 
         // Scroll actions

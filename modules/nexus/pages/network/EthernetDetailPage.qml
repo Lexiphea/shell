@@ -18,7 +18,7 @@ PageBase {
         service: Nmcli
     }
 
-    readonly property string ifaceName: nState.selectedEthernetInterface
+    required property string ifaceName
     readonly property Nmcli.EthernetDevice device: Nmcli.ethernetDevices.find(d => d.iface === root.ifaceName) ?? null
     readonly property var details: Nmcli.ethernetDeviceDetails
     readonly property string connectionName: root.device?.connection ?? ""

@@ -19,7 +19,8 @@ PageBase {
         service: Nmcli
     }
 
-    readonly property string ssid: nState.selectedNetworkSsid
+    required property string ssid
+    property bool closeWhenOutOfRange
     readonly property var ap: Nmcli.findNetwork(root.ssid)
     readonly property var details: Nmcli.wirelessDeviceDetails
     readonly property bool isActive: !!Nmcli.active && Nmcli.active.ssid === root.ssid
@@ -29,7 +30,7 @@ PageBase {
     // Close if the network is no longer active (e.g. disconnected elsewhere).
     // ...But not when the page was opened from saved networks
     onApChanged: {
-        if (!nState.networkDetailsFromSaved && ipv4.loaded && !root.ap)
+        if (closeWhenOutOfRange && ipv4.loaded && !root.ap)
             nState.closeSubPage();
     }
 

@@ -51,7 +51,6 @@ PageBase {
     ]
 
     title: Tr.tr("Desktop clock")
-    isSubPage: true
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter

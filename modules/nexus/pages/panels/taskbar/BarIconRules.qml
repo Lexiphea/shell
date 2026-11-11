@@ -59,7 +59,6 @@ PageBase {
         })
 
     title: Tr.tr("Icon rules")
-    isSubPage: true
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter

@@ -56,7 +56,6 @@ PageBase {
     }
 
     title: Tr.tr("Session menu")
-    isSubPage: true
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter

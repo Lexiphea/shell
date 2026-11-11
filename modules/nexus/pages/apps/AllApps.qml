@@ -56,10 +56,9 @@ PageBase {
                     implicitHeight: appRow.implicitHeight + appRow.anchors.margins * 2
 
                     StateLayer {
-                        onClicked: {
-                            root.nState.selectedApp = appItem.modelData;
-                            root.nState.openSubPage(2);
-                        }
+                        onClicked: root.nState.openSubPage("app", {
+                            app: appItem.modelData
+                        })
                     }
 
                     RowLayout {

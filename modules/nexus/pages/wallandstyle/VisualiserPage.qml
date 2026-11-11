@@ -10,7 +10,6 @@ PageBase {
     id: root
 
     title: Tr.tr("Audio visualiser")
-    isSubPage: true
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
