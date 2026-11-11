@@ -37,6 +37,12 @@ Singleton {
         return null;
     }
 
+    // Where a popup opened inside a window goes. In a drawer window that is its interaction wrapper, so hover works
+    function popupParentFor(win: QsWindow): Item {
+        const drawer = components.instances.find(c => c.rootWindow === win);
+        return drawer ? drawer.interactionWrapper : win?.contentItem ?? null; // No window while the item is torn down
+    }
+
     function componentsForActive(): Components {
         const mon = Hypr.focusedMonitor;
         for (const c of components.instances)

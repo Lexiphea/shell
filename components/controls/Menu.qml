@@ -8,7 +8,6 @@ import Caelestia.Config
 import qs.components
 import qs.components.effects
 import qs.services
-import qs.modules.drawers
 
 MouseArea {
     id: root
@@ -34,11 +33,7 @@ MouseArea {
 
     signal itemSelected(item: MenuItem)
 
-    parent: {
-        const win = QsWindow.window;
-        const contentWin = win as ContentWindow; // If inside the drawer content window, put it inside the interaction wrapper so hover works
-        return contentWin ? contentWin.interactionWrapper : (win as QsWindow).contentItem;
-    }
+    parent: ShellState.popupParentFor(QsWindow.window)
     anchors.fill: parent
 
     enabled: expanded
