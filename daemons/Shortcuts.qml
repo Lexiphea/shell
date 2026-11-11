@@ -12,7 +12,7 @@ import qs.modules.nexus
 Scope {
     id: root
 
-    readonly property bool hasFullscreen: Hypr.focusedWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false
+    readonly property bool hasFullscreen: Hypr.hasFullscreen(Hypr.focusedMonitor)
 
     // qmllint disable unresolved-type
     CustomShortcut {
