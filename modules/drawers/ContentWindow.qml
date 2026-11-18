@@ -15,6 +15,9 @@ import qs.modules.bar
 StyledWindow {
     id: root
 
+    // The screen this window was made for: `screen` moves to a remaining screen when this one is removed
+    required property ShellScreen modelData
+
     readonly property alias bar: bar
     readonly property alias interactionWrapper: interactions
 
@@ -291,25 +294,25 @@ StyledWindow {
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "rootWindow"
         component: root
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "interactionWrapper"
         component: interactions
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "bar"
         component: bar
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "panels"
         component: panels
     }
