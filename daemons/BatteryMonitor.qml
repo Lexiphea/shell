@@ -49,6 +49,7 @@ Scope {
             } else {
                 if (GlobalConfig.utilities.toasts.chargingChanged)
                     Toaster.toast(Tr.tr("Charger plugged in"), Tr.tr("Battery is charging"), "power");
+                hibernateTimer.stop();
                 root.lastPercentage = 100;
             }
         }
@@ -76,6 +77,9 @@ Scope {
         id: hibernateTimer
 
         interval: 5000
-        onTriggered: SessionManager.hibernate()
+        onTriggered: {
+            if (UPower.onBattery)
+                SessionManager.hibernate();
+        }
     }
 }
