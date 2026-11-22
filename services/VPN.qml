@@ -528,10 +528,20 @@ Singleton {
         }
 
         property Process pingProcess: Process {
+            onExited: exitCode => {
+                if (exitCode === 0)
+                    return;
+                if (command.includes("-I"))
+                    exec(["ping", "-c1", "-W2", "1.1.1.1"]);
+                else
+                    provider.pingMs = -1;
+            }
+
             stdout: StdioCollector {
                 onStreamFinished: {
                     const match = text.match(/time[=<]\s*([\d.]+)\s*ms/i);
-                    provider.pingMs = match ? Math.round(parseFloat(match[1])) : -1;
+                    if (match)
+                        provider.pingMs = Math.round(parseFloat(match[1]));
                 }
             }
         }
@@ -565,8 +575,7 @@ Singleton {
         function refreshStats(): void {
             if (!connected || root.refCount === 0 || iface.length === 0 || pingProcess.running)
                 return;
-            pingProcess.command = ["sh", "-c", `ping -c1 -W2 -I ${iface} 1.1.1.1 2>/dev/null || ping -c1 -W2 1.1.1.1 2>/dev/null`];
-            pingProcess.running = true;
+            pingProcess.exec(["ping", "-c1", "-W2", "-I", iface, "1.1.1.1"]);
         }
 
         function updateStatus(newStatus: var): void {
