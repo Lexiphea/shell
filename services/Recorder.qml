@@ -14,14 +14,12 @@ Singleton {
     property int refCount: 0
     property bool needsStart
     property list<string> startCmd
-    // Click a window, then record it by address through the portal, so it keeps recording off screen
-    readonly property string windowPick: "w=$({ hyprctl monitors -j; hyprctl clients -j; } | jq -rs '[.[0][] | .activeWorkspace.id, .specialWorkspace.id] as $ws | .[1][] | select(.mapped and (.hidden | not) and (.workspace.id | IN($ws[]))) | \"\\(.at[0]),\\(.at[1]) \\(.size[0])x\\(.size[1]) \\(.address)\"' | slurp -r -f '%l') && set -- -w \"$w\" \"$@\" && "
     property bool needsStop
     property bool needsPause
 
-    function start(extraArgs = [], window = false): void {
+    function start(extraArgs = []): void {
         needsStart = true;
-        startCmd = ["sh", "-c", (window ? windowPick : "") + "exec caelestia record \"$@\" >/dev/null 2>&1", "sh", ...extraArgs];
+        startCmd = ["sh", "-c", "exec caelestia record \"$@\" >/dev/null 2>&1", "sh", ...extraArgs];
         checkProc.running = true;
     }
 
