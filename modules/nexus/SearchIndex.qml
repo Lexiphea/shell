@@ -157,7 +157,7 @@ QtObject {
                         name: "lock",
                         label: Tr.tr("Lock screen"),
                         icon: "lock",
-                        keywords: "lockscreen recolour recolor logo notifications power controls fingerprint fprint face howdy unlock attempts scan wake password"
+                        keywords: "lockscreen recolour recolor logo notifications power controls fingerprint fprint face howdy visage unlock attempts scan wake password"
                     }
                 ]
             },

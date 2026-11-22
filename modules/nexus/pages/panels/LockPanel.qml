@@ -74,31 +74,30 @@ PageBase {
 
         ToggleRow {
             first: true
-            last: !GlobalConfig.lock.enableHowdy
+            last: !GlobalConfig.lock.enableFaceAuth
             text: Tr.tr("Face unlock")
-            // TRANSLATORS: Howdy is the name of a face recognition program, leave it untranslated
-            subtext: Tr.tr("Uses Howdy; press Enter with an empty password to scan")
-            checked: GlobalConfig.lock.enableHowdy
-            onToggled: GlobalConfig.lock.enableHowdy = checked
+            subtext: Tr.tr("Press Enter with an empty password to scan")
+            checked: GlobalConfig.lock.enableFaceAuth
+            onToggled: GlobalConfig.lock.enableFaceAuth = checked
         }
 
         ToggleRow {
-            visible: GlobalConfig.lock.enableHowdy
+            visible: GlobalConfig.lock.enableFaceAuth
             text: Tr.tr("Scan on wake")
             subtext: Tr.tr("Start a face scan when the screen wakes")
-            checked: GlobalConfig.lock.triggerHowdyOnWake
-            onToggled: GlobalConfig.lock.triggerHowdyOnWake = checked
+            checked: GlobalConfig.lock.triggerFaceAuthOnWake
+            onToggled: GlobalConfig.lock.triggerFaceAuthOnWake = checked
         }
 
         StepperRow {
-            visible: GlobalConfig.lock.enableHowdy
+            visible: GlobalConfig.lock.enableFaceAuth
             last: true
             label: Tr.tr("Attempts")
             subtext: Tr.tr("Failed scans before a password is required")
-            value: GlobalConfig.lock.maxHowdyTries
+            value: GlobalConfig.lock.maxFaceAuthTries
             from: 1
             to: 10
-            onMoved: v => GlobalConfig.lock.maxHowdyTries = v
+            onMoved: v => GlobalConfig.lock.maxFaceAuthTries = v
         }
     }
 }
