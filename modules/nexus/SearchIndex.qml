@@ -12,7 +12,7 @@ QtObject {
     // name. A sub-page reached through another one names it as its parent.
     readonly property var pages: ({
             wallpaper: {
-                keywords: "wallpaper folder display theme dark light mode colours colors transparency opacity base layer layout corner rounding spacing padding panel stretch deform animation screen border frame thickness logo system distribution caelestia",
+                keywords: "wallpaper folder display theme dark light mode colours colors transparency opacity base layer layout corner rounding spacing padding panel stretch deform animation screen border frame thickness logo system distribution caelestia focus glow dot matrix dither",
                 subs: [
                     {
                         name: "wallpapers",

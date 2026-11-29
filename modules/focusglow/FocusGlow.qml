@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import Caelestia.Components
+import Caelestia.Config
 import qs.components.containers
 import qs.services
 
@@ -16,6 +17,8 @@ Scope {
     id: scope
 
     // Global active-window geometry tracked across monitors so dots fly seamlessly across bezels
+    readonly property var enabledScreens: Screens.screens.filter(s => GlobalConfig.forScreen(s.name).focusGlow.enabled)
+    readonly property bool anyEnabled: enabledScreens.length > 0
     property string globalAddress: ""
     property rect globalRect: Qt.rect(0, 0, 0, 0)
     property int globalMonitor: -1
@@ -57,11 +60,22 @@ Scope {
         globalGen++;
     }
 
+    onAnyEnabledChanged: {
+        if (anyEnabled) {
+            reloadLayerRules();
+            Hyprland.refreshToplevels();
+            Hypr.extras.refreshActiveWindow();
+            updateGlobal();
+        }
+    }
+
     Component.onCompleted: {
-        reloadLayerRules();
-        Hyprland.refreshToplevels();
-        Hypr.extras.refreshActiveWindow();
-        updateGlobal();
+        if (anyEnabled) {
+            reloadLayerRules();
+            Hyprland.refreshToplevels();
+            Hypr.extras.refreshActiveWindow();
+            updateGlobal();
+        }
     }
 
     Connections {
@@ -69,6 +83,7 @@ Scope {
             scope.updateGlobal();
         }
 
+        enabled: scope.anyEnabled
         target: Hypr.extras
     }
 
@@ -77,6 +92,7 @@ Scope {
             scope.reloadLayerRules();
         }
 
+        enabled: scope.anyEnabled
         target: Hypr
     }
 
@@ -90,14 +106,14 @@ Scope {
     }
 
     Timer {
-        running: scope.globalAddress !== ""
+        running: scope.anyEnabled && scope.globalAddress !== ""
         repeat: true
         interval: scope.fastPoll ? 33 : 250
         onTriggered: Hypr.extras.refreshActiveWindow()
     }
 
     Variants {
-        model: Screens.screens
+        model: scope.enabledScreens
 
         Scope {
             id: root

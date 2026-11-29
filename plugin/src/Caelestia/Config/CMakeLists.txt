@@ -15,6 +15,7 @@ qml_module(caelestia-config
         backgroundconfig.hpp
         barconfig.hpp
         dashboardconfig.hpp
+        focusglowconfig.hpp
         generalconfig.hpp
         launcherconfig.hpp
         lockconfig.hpp

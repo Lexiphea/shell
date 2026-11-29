@@ -269,8 +269,15 @@ PageBase {
                 text: Tr.tr("Desktop")
             }
 
-            NavRow {
+            ToggleRow {
                 first: true
+                text: Tr.tr("Focus glow")
+                subtext: Tr.tr("Dithered dot-matrix shimmer around the focused window")
+                checked: Config.focusGlow.enabled
+                onToggled: GlobalConfig.focusGlow.enabled = checked
+            }
+
+            NavRow {
                 icon: "schedule"
                 text: Tr.tr("Desktop clock")
                 subtext: root.status(Config.background.desktopClock.enabled)
