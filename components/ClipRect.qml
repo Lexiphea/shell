@@ -14,6 +14,16 @@ Item {
     property bool masked: true
     default property alias contentData: contentItem.data
 
+    Rectangle {
+        visible: !root.masked && root.color.a > 0
+        anchors.fill: parent
+        color: root.color
+        topLeftRadius: root.topLeftRadius
+        topRightRadius: root.topRightRadius
+        bottomRightRadius: root.bottomRightRadius
+        bottomLeftRadius: root.bottomLeftRadius
+    }
+
     Item {
         id: contentItem
 
