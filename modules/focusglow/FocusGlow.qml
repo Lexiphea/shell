@@ -120,8 +120,6 @@ Scope {
             property rect stripRect: Qt.rect(0, 0, 0, 0)
             property var pendingScroll: null
             property real gain: 0
-            property real time: 0
-            readonly property bool travelling: particles.active
 
             function toLocal(x: real, y: real, w: real, h: real): rect {
                 if (!monitor || w <= 0 || h <= 0)
@@ -147,12 +145,6 @@ Scope {
                 return r.width > 0 && r.height > 0 && r.x + r.width > 0 && r.y + r.height > 0 && r.x < modelData.width && r.y < modelData.height;
             }
 
-            function clip(x: real, y: real, w: real, h: real): rect {
-                const l = Math.max(x, 0);
-                const t = Math.max(y, 0);
-                return Qt.rect(l, t, Math.max(Math.min(x + w, modelData.width) - l, 1), Math.max(Math.min(y + h, modelData.height) - t, 1));
-            }
-
             function fade(to: real): void {
                 gainAnim.stop();
                 gainAnim.to = to;
@@ -164,7 +156,7 @@ Scope {
                 scrollTimer.stop();
                 gainAnim.stop();
                 gain = toGain;
-                particles.startTransition(fromRect, toRect, root.time, Qt.point(0, 0), dur);
+                particles.startTransition(fromRect, toRect, -1, Qt.point(0, 0), dur);
             }
 
             function syncFocus(): void {
@@ -244,7 +236,7 @@ Scope {
                     const prevRect = scope.copyRect(nowRect);
                     nowRect = scope.copyRect(target);
                     if (particles.active && delta > 8) {
-                        particles.startTransition(prevRect, target, root.time, Qt.point(0, 0), 0.24);
+                        particles.startTransition(prevRect, target, -1, Qt.point(0, 0), 0.24);
                     } else if (!particles.active) {
                         stripRect = scope.copyRect(target);
                     }
@@ -292,7 +284,7 @@ Scope {
                         const prevNow = root.toLocal(prevIpc.at[0], prevIpc.at[1], prevIpc.size[0], prevIpc.size[1]);
                         scrollDelta = Qt.point(prevNow.x - pending.from.x, prevNow.y - pending.from.y);
                     }
-                    particles.startTransition(pending.from, pending.to, root.time, scrollDelta, 0.36);
+                    particles.startTransition(pending.from, pending.to, -1, scrollDelta, 0.36);
                 }
             }
 
@@ -301,14 +293,6 @@ Scope {
 
                 interval: 45
                 onTriggered: Hypr.extras.refreshActiveWindow()
-            }
-
-            // Smooth 30 Hz resting shimmer restricted to the 4 thin strips around the focused window
-            Timer {
-                running: root.gain > 0 && !root.travelling
-                repeat: true
-                interval: 33
-                onTriggered: root.time += interval / 1000
             }
 
             NumberAnimation {
@@ -321,8 +305,8 @@ Scope {
 
             Component.onCompleted: syncFocus()
 
-            // Single Wayland surface per monitor (resting strips + flying particles share one EGL swapchain for
-            // zero-resize switches, 80% fewer surfaces/threads, and atomic single-frame takeoff/landing handoff),
+            // Single Wayland surface and single C++ QQuickItem per monitor (resting 4-strip ring + flying particles
+            // share one EGL swapchain with zero QML ShaderEffects, zero per-tick QML bindings, and atomic handoff),
             // still unmapping on fullscreen monitors to preserve direct scanout
             StyledWindow {
                 screen: root.modelData
@@ -337,29 +321,6 @@ Scope {
                 implicitWidth: root.modelData.width
                 implicitHeight: root.modelData.height
 
-                // Four non-overlapping resting strips with inward `corner` overlap so rounded corners are never clipped
-                Item {
-                    anchors.fill: parent
-                    visible: !root.travelling && root.gain > 0
-
-                    Strip {
-                        glow: root
-                        area: root.clip(root.stripRect.x - root.reach, root.stripRect.y - root.reach, root.stripRect.width + root.reach * 2, root.reach + root.corner)
-                    }
-                    Strip {
-                        glow: root
-                        area: root.clip(root.stripRect.x - root.reach, root.stripRect.y + root.stripRect.height - root.corner, root.stripRect.width + root.reach * 2, root.reach + root.corner)
-                    }
-                    Strip {
-                        glow: root
-                        area: root.clip(root.stripRect.x - root.reach, root.stripRect.y + root.corner, root.reach + root.corner, Math.max(root.stripRect.height - root.corner * 2, 1))
-                    }
-                    Strip {
-                        glow: root
-                        area: root.clip(root.stripRect.x + root.stripRect.width - root.corner, root.stripRect.y + root.corner, root.reach + root.corner, Math.max(root.stripRect.height - root.corner * 2, 1))
-                    }
-                }
-
                 FocusGlowParticles {
                     id: particles
 
@@ -371,11 +332,12 @@ Scope {
                     corner: root.corner
                     falloff: root.falloff
                     reach: root.reach
+                    stripRect: root.stripRect
+                    gain: root.gain
 
                     onFinished: {
                         if (root.shown) {
                             root.stripRect = scope.copyRect(root.nowRect);
-                            root.time = particles.targetTime;
                         } else {
                             root.gain = 0;
                         }
@@ -388,30 +350,5 @@ Scope {
                 }
             }
         }
-    }
-
-    component Strip: ShaderEffect {
-        id: strip
-
-        required property var glow
-        required property rect area
-
-        property vector2d origin: Qt.vector2d(area.x, area.y)
-        property vector2d size: Qt.vector2d(width, height)
-        property real time: glow.time
-        property real gain: glow.gain
-        property real cell: glow.cell
-        property real dotSize: glow.dotSize
-        property real corner: glow.corner
-        property real falloff: glow.falloff
-        property vector4d now: Qt.vector4d(glow.stripRect.x, glow.stripRect.y, glow.stripRect.width, glow.stripRect.height)
-        property color ink: glow.ink
-
-        x: area.x
-        y: area.y
-        width: area.width
-        height: area.height
-        opacity: glow.dotOpacity
-        fragmentShader: "qrc:/shaders/focusglowring.frag.qsb"
     }
 }

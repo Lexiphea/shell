@@ -1,19 +1,18 @@
 #version 440
 
-layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) in vec2 vPos;
 layout(location = 0) out vec4 fragColor;
 
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
-    vec2 origin;
-    vec2 size;
     float time;
     float gain;
     float cell;
     float dotSize;
     float corner;
     float falloff;
+    float _pad0;
     vec4 now;
     vec4 ink;
 };
@@ -63,7 +62,7 @@ void main() {
         return;
     }
 
-    vec2 p = origin + qt_TexCoord0 * size;
+    vec2 p = vPos;
     vec2 g = floor(p / cell);
 
     // Skip the 75% of pixels outside the dot inside each cell before evaluating trig/exp shimmer

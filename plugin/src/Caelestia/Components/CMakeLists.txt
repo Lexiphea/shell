@@ -34,6 +34,8 @@ qt_add_shaders(caelestia-components "components_shaders"
         shaders/wavyline.vert
         shaders/focusglowparticles.frag
         shaders/focusglowparticles.vert
+        shaders/focusglowring.frag
+        shaders/focusglowring.vert
 )
 
 # Used from QML ShaderEffects, so built for the same GLSL versions as Qt's default vertex shader
@@ -43,5 +45,4 @@ qt_add_shaders(caelestia-components "components_effect_shaders"
     PREFIX "/"
     FILES
         shaders/covermask.frag
-        shaders/focusglowring.frag
 )

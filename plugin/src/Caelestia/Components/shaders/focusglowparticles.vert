@@ -16,5 +16,6 @@ layout(std140, binding = 0) uniform buf {
 
 void main() {
     gl_Position = qt_Matrix * vec4(qt_VertexPosition, 0.0, 1.0);
+    gl_PointSize = 1.0;
     vAlpha = aAlpha;
 }

@@ -6,6 +6,7 @@
 #include <qqmlintegration.h>
 #include <qquickitem.h>
 #include <qrect.h>
+#include <qtimer.h>
 #include <qvector.h>
 
 namespace caelestia::shell::components {
@@ -20,13 +21,16 @@ class FocusGlowParticles : public QQuickItem {
     Q_PROPERTY(qreal corner READ corner WRITE setCorner NOTIFY cornerChanged)
     Q_PROPERTY(qreal falloff READ falloff WRITE setFalloff NOTIFY falloffChanged)
     Q_PROPERTY(qreal reach READ reach WRITE setReach NOTIFY reachChanged)
+    Q_PROPERTY(QRectF stripRect READ stripRect WRITE setStripRect NOTIFY stripRectChanged)
+    Q_PROPERTY(qreal gain READ gain WRITE setGain NOTIFY gainChanged)
+    Q_PROPERTY(qreal time READ time WRITE setTime NOTIFY timeChanged)
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
     Q_PROPERTY(qreal targetTime READ targetTime NOTIFY targetTimeChanged)
 
 public:
     explicit FocusGlowParticles(QQuickItem* parent = nullptr);
 
-    Q_INVOKABLE void startTransition(const QRectF& fromRect, const QRectF& toRect, qreal currentTime,
+    Q_INVOKABLE void startTransition(const QRectF& fromRect, const QRectF& toRect, qreal currentTime = -1.0,
         const QPointF& scrollDelta = QPointF(0.0, 0.0), qreal durationSec = 0.34);
     Q_INVOKABLE void advance(qreal dt);
     Q_INVOKABLE void clear();
@@ -49,6 +53,15 @@ public:
     [[nodiscard]] qreal reach() const;
     void setReach(qreal reach);
 
+    [[nodiscard]] QRectF stripRect() const;
+    void setStripRect(const QRectF& rect);
+
+    [[nodiscard]] qreal gain() const;
+    void setGain(qreal gain);
+
+    [[nodiscard]] qreal time() const;
+    void setTime(qreal time);
+
     [[nodiscard]] bool active() const;
     [[nodiscard]] qreal targetTime() const;
 
@@ -59,12 +72,16 @@ signals:
     void cornerChanged();
     void falloffChanged();
     void reachChanged();
+    void stripRectChanged();
+    void gainChanged();
+    void timeChanged();
     void activeChanged();
     void targetTimeChanged();
     void finished();
 
 protected:
     QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
+    void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
 
 private:
     struct Particle {
@@ -98,9 +115,25 @@ private:
         float ny;
     };
 
-    QVector<SampledDot> sampleRingCells(const QRectF& rect, double time) const;
+    struct SourceEntry {
+        float x;
+        float y;
+        float vx;
+        float vy;
+        float mappedU;
+        float sideBias;
+        float edgeCenter;
+    };
+
+    struct ParticleMetrics {
+        float travel;
+        float dNear;
+    };
+
+    void sampleRingCells(const QRectF& rect, double time, QVector<SampledDot>& out) const;
     void setActive(bool active);
     void setTargetTime(qreal t);
+    void syncShimmerTimer();
 
     QColor m_ink = QColor::fromRgb(0xee, 0xea, 0xe2);
     qreal m_cell = 2.0;
@@ -108,10 +141,16 @@ private:
     qreal m_corner = 4.0;
     qreal m_falloff = 3.8;
     qreal m_reach = 15.0;
+    QRectF m_stripRect;
+    qreal m_gain = 0.0;
+    double m_time = 0.0;
 
+    QTimer m_shimmerTimer;
     bool m_active = false;
     bool m_firstTick = false;
     bool m_inkDirty = true;
+    bool m_ringGeomDirty = true;
+    bool m_lastPointMode = false;
     int m_lastVertexDots = 0;
     qreal m_targetTime = 0.0;
     double m_elapsed = 0.0;
@@ -120,7 +159,14 @@ private:
     float m_scrollKickX = 0.0f;
     float m_scrollKickY = 0.0f;
     float m_scrollMag = 0.0f;
+
     QVector<Particle> m_particles;
+    // Reusable scratch buffers so steady-state focus switches perform zero heap allocations
+    QVector<SampledDot> m_targetDots;
+    QVector<SampledDot> m_fromDots;
+    QVector<SourceEntry> m_sources;
+    QVector<Particle> m_nextParticles;
+    QVector<ParticleMetrics> m_metrics;
 };
 
 } // namespace caelestia::shell::components
