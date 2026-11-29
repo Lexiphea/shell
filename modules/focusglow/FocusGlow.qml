@@ -217,6 +217,7 @@ Scope {
                     }
                     scrollTimer.stop();
                     particles.clear();
+                    glide.stop();
                     stripRect = scope.copyRect(target);
                     fade(1);
                     return;
@@ -258,7 +259,8 @@ Scope {
                     if (particles.active && delta > 8) {
                         particles.startTransition(prevRect, target, -1, Qt.point(0, 0), 0.24);
                     } else if (!particles.active) {
-                        stripRect = scope.copyRect(target);
+                        glide.to = scope.copyRect(target);
+                        glide.restart();
                     }
                 }
             }
@@ -315,6 +317,16 @@ Scope {
                 onTriggered: Hypr.extras.refreshActiveWindow()
             }
 
+            // Hyprland has no resize event, so geometry arrives in polled steps; gliding over one fast-poll interval
+            // turns the steps into continuous motion while a window is resized or dragged
+            PropertyAnimation {
+                id: glide
+
+                target: root
+                property: "stripRect"
+                duration: 40
+            }
+
             NumberAnimation {
                 id: gainAnim
 
@@ -357,6 +369,7 @@ Scope {
 
                     onFinished: {
                         if (root.shown) {
+                            glide.stop();
                             root.stripRect = scope.copyRect(root.nowRect);
                         } else {
                             root.gain = 0;
