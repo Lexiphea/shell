@@ -161,34 +161,39 @@ void HyprExtras::refreshDevices() {
 
 void HyprExtras::refreshActiveWindow() {
     if (!m_activeWindowRefresh.isNull()) {
+        m_activeWindowPending = true;
         return;
     }
 
+    m_activeWindowPending = false;
     m_activeWindowRefresh = makeRequestJson(u"activewindow"_s, [this](bool success, const QJsonDocument& response) {
         m_activeWindowRefresh.reset();
-        if (!success || !response.isObject()) {
-            return;
+        if (success && response.isObject()) {
+            const auto obj = response.object();
+            const auto at = obj.value(u"at"_s).toArray();
+            const auto size = obj.value(u"size"_s).toArray();
+            QVariantMap next;
+            if (at.size() == 2 && size.size() == 2 && !obj.value(u"address"_s).toString().isEmpty()) {
+                next.insert(u"address"_s, obj.value(u"address"_s).toString());
+                next.insert(u"monitor"_s, obj.value(u"monitor"_s).toInt(-1));
+                next.insert(u"fullscreen"_s, obj.value(u"fullscreen"_s).toInt(0));
+                next.insert(u"mapped"_s, obj.value(u"mapped"_s).toBool(true));
+                next.insert(u"workspace"_s, obj.value(u"workspace"_s).toObject().value(u"name"_s).toString());
+                next.insert(u"x"_s, at.at(0).toDouble());
+                next.insert(u"y"_s, at.at(1).toDouble());
+                next.insert(u"width"_s, size.at(0).toDouble());
+                next.insert(u"height"_s, size.at(1).toDouble());
+            }
+
+            if (m_activeWindow != next) {
+                m_activeWindow = std::move(next);
+                emit activeWindowChanged();
+            }
         }
 
-        const auto obj = response.object();
-        const auto at = obj.value(u"at"_s).toArray();
-        const auto size = obj.value(u"size"_s).toArray();
-        QVariantMap next;
-        if (at.size() == 2 && size.size() == 2 && !obj.value(u"address"_s).toString().isEmpty()) {
-            next.insert(u"address"_s, obj.value(u"address"_s).toString());
-            next.insert(u"monitor"_s, obj.value(u"monitor"_s).toInt(-1));
-            next.insert(u"fullscreen"_s, obj.value(u"fullscreen"_s).toInt(0));
-            next.insert(u"mapped"_s, obj.value(u"mapped"_s).toBool(true));
-            next.insert(u"workspace"_s, obj.value(u"workspace"_s).toObject().value(u"name"_s).toString());
-            next.insert(u"x"_s, at.at(0).toDouble());
-            next.insert(u"y"_s, at.at(1).toDouble());
-            next.insert(u"width"_s, size.at(0).toDouble());
-            next.insert(u"height"_s, size.at(1).toDouble());
-        }
-
-        if (m_activeWindow != next) {
-            m_activeWindow = std::move(next);
-            emit activeWindowChanged();
+        if (m_activeWindowPending) {
+            m_activeWindowPending = false;
+            refreshActiveWindow();
         }
     });
 }
@@ -230,6 +235,11 @@ void HyprExtras::handleEvent(const QString& event) {
         refreshOptions();
     } else if (event == u"activelayout"_s) {
         refreshDevices();
+    } else if (event == u"activewindowv2"_s || event == u"openwindow"_s || event == u"closewindow"_s ||
+               event == u"movewindow"_s || event == u"movewindowv2"_s || event == u"fullscreen"_s ||
+               event == u"changefloatingmode"_s || event == u"workspace"_s || event == u"workspacev2"_s ||
+               event == u"activespecial"_s || event == u"focusedmon"_s || event == u"focusedmonv2"_s) {
+        refreshActiveWindow();
     }
 }
 

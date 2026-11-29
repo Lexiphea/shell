@@ -55,6 +55,7 @@ private:
     SocketPtr m_optionsRefresh;
     SocketPtr m_devicesRefresh;
     SocketPtr m_activeWindowRefresh;
+    bool m_activeWindowPending = false;
 
     void socketError(QLocalSocket::LocalSocketError error) const;
     void socketStateChanged(QLocalSocket::LocalSocketState state);

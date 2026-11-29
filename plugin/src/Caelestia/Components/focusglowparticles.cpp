@@ -288,7 +288,7 @@ void FocusGlowParticles::startTransition(
         return;
     }
 
-    const double dur = std::clamp(static_cast<double>(durationSec), 0.2, 1.5);
+    const double dur = std::clamp(static_cast<double>(durationSec), 0.12, 1.5);
     const double targetT = static_cast<double>(currentTime) + dur;
     setTargetTime(targetT);
 
@@ -489,14 +489,14 @@ void FocusGlowParticles::startTransition(
 
         // Gentle parabolic bow along the far edge so vertical/horizontal sweeps arc gracefully like the video
         const double centerBow = (waveNorm > 0.55) ? static_cast<double>(p.edgeCenter) : 0.0;
-        // Tight launch jitter so the moving border stays a cohesive flowing wave instead of dispersing like snow
-        const double delay = dur * (0.28 * waveNorm + 0.07 * centerBow + 0.03 * jitter);
+        // Tight launch jitter so the moving border stays a cohesive flowing wave
+        const double delay = dur * (0.18 * waveNorm + 0.045 * centerBow + 0.02 * jitter);
         const double distFrac = std::clamp(tr / maxTravel, 0.0, 1.0);
         const double durJitter = 0.96 + 0.08 * static_cast<double>(hash01(i, 5));
-        const double minFlight = dur * (scrollWave ? 0.56 : 0.34);
-        const double maxFlight = std::max(dur - delay, 0.14);
+        const double minFlight = dur * (scrollWave ? 0.65 : 0.45);
+        const double maxFlight = std::max(dur - delay, 0.08);
         const double baseFlight = minFlight + (maxFlight - minFlight) * (0.30 + 0.70 * distFrac);
-        const double flight = std::clamp(baseFlight * durJitter, 0.14, maxFlight);
+        const double flight = std::clamp(baseFlight * durJitter, 0.08, maxFlight);
 
         p.delay = static_cast<float>(delay);
         p.duration = static_cast<float>(flight);
@@ -532,8 +532,9 @@ void FocusGlowParticles::advance(qreal dt) {
         }
 
         const double u = std::clamp(localT / static_cast<double>(p.duration), 0.0, 1.0);
-        // Snappy takeoff + silky deceleration into exact target pixel
-        const double ease = 1.0 - std::pow(1.0 - std::pow(u, 1.45), 2.8);
+        // Ease-out quint: instant snappy liftoff with silky deceleration into exact target pixel
+        const double inv = 1.0 - u;
+        const double ease = 1.0 - inv * inv * inv * inv * inv;
 
         const float dx = p.targetX - p.startX;
         const float dy = p.targetY - p.startY;
@@ -560,8 +561,8 @@ void FocusGlowParticles::advance(qreal dt) {
             y += perpY * pinch;
         }
 
-        // Subtle cohesive curl curve + tight stippled feathering so the moving edge stays readable like the video
-        const float env = static_cast<float>(std::sin(kPi * u) * (1.0 - 0.18 * u));
+        // Subtle cohesive curl curve + tight stippled feathering, peaking during the fast ease-out-quint burst
+        const float env = static_cast<float>(std::sin(kPi * std::pow(u, 0.55)) * (1.0 - u * 0.35));
         if (env > 0.0001f) {
             float curlX = 0.0f;
             float curlY = 0.0f;

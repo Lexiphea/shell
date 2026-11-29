@@ -75,6 +75,10 @@ Scope {
 
             property string shown: ""
             property rect nowRect: Qt.rect(0, 0, 0, 0)
+            property string pendingScrollAddr: ""
+            property rect pendingScrollFrom: Qt.rect(0, 0, 0, 0)
+            property rect pendingScrollTo: Qt.rect(0, 0, 0, 0)
+            property string pendingScrollWs: ""
             property real gain: 0
             property real time: 0
             readonly property bool travelling: particles.active
@@ -126,12 +130,6 @@ Scope {
                 gainAnim.restart();
             }
 
-            function scheduleSync(): void {
-                Hyprland.refreshToplevels();
-                Hypr.extras.refreshActiveWindow();
-                syncTimer.restart();
-            }
-
             function syncFocus(): void {
                 const w = activeWin;
                 const focused = !!w?.address && w.mapped !== false && w.monitor === monitor?.id && !w.fullscreen;
@@ -146,6 +144,7 @@ Scope {
                 }
 
                 if (!address) {
+                    scrollTimer.stop();
                     particles.clear();
                     shown = "";
                     fade(0);
@@ -153,6 +152,7 @@ Scope {
                 }
 
                 if (!shown || nowRect.width <= 0 || nowRect.height <= 0) {
+                    scrollTimer.stop();
                     particles.clear();
                     nowRect = target;
                     shown = address;
@@ -161,20 +161,27 @@ Scope {
                 }
 
                 if (address !== shown) {
-                    // Check where the previously focused window moved to after Hyprland's scrolling layout shifted
-                    const prevIpc = findToplevelIpc(shown);
-                    let scrollDelta = Qt.point(0, 0);
-                    if (prevIpc && prevIpc.monitor === monitor?.id && prevIpc.workspace?.name === w.workspace) {
-                        const prevNow = rectForIpc(prevIpc);
-                        scrollDelta = Qt.point(prevNow.x - nowRect.x, prevNow.y - nowRect.y);
-                    }
-
+                    const prevAddr = shown;
                     const fromRect = nowRect;
                     nowRect = target;
                     shown = address;
                     gainAnim.stop();
                     gain = 1;
-                    particles.startTransition(fromRect, target, root.time, scrollDelta, 0.44);
+
+                    // If the new window landed in the exact same screen slot (Hyprland scrolling layout shifted the
+                    // strip), wait one brief tick for Hyprland.refreshToplevels() to report where prevAddr scrolled to
+                    if (rectDelta(fromRect, target) < 40) {
+                        pendingScrollAddr = prevAddr;
+                        pendingScrollFrom = fromRect;
+                        pendingScrollTo = target;
+                        pendingScrollWs = w.workspace ?? "";
+                        Hyprland.refreshToplevels();
+                        scrollTimer.restart();
+                        return;
+                    }
+
+                    scrollTimer.stop();
+                    particles.startTransition(fromRect, target, root.time, Qt.point(0, 0), 0.26);
                     return;
                 }
 
@@ -183,60 +190,35 @@ Scope {
                 if (delta > 0.5) {
                     scope.fastPoll = true;
                     fastPollDecay.restart();
-                    if (particles.active)
+                    if (particles.active && delta > 8)
                         particles.clear();
                     nowRect = target;
                 }
             }
 
-            onActiveKeyChanged: {
-                // Fast-path immediate tracking for live resizes/drags on the same window; slight coalesce on focus change
-                if (activeWin?.address && activeWin.address === shown) {
-                    syncFocus();
-                } else {
-                    Hyprland.refreshToplevels();
-                    syncTimer.restart();
-                }
-            }
-            onMonitorChanged: syncTimer.restart()
+            onActiveKeyChanged: syncFocus()
+            onMonitorChanged: syncFocus()
 
-            Connections {
-                function onActiveToplevelChanged(): void {
-                    root.scheduleSync();
-                }
-
-                target: Hypr
-            }
-
-            Connections {
-                function onRawEvent(event: HyprlandEvent): void {
-                    const n = event.name;
-                    if (n === "windowtitle" || n === "windowtitlev2")
-                        return;
-                    if (n === "activewindowv2" || n === "openwindow" || n === "closewindow" || n === "movewindow" || n === "movewindowv2" || n === "changefloatingmode" || n === "fullscreen" || n === "workspace" || n === "workspacev2" || n === "activespecial" || n === "focusedmon" || n === "focusedmonv2") {
-                        root.scheduleSync();
-                    }
-                }
-
-                target: Hyprland
-            }
-
-            // Wait briefly for Hyprland.refreshToplevels() to deliver fresh post-scroll coordinates for all toplevels
             Timer {
-                id: syncTimer
+                id: scrollTimer
 
-                interval: 28
-                onTriggered: root.syncFocus()
+                interval: 24
+                onTriggered: {
+                    const prevIpc = root.findToplevelIpc(root.pendingScrollAddr);
+                    let scrollDelta = Qt.point(0, 0);
+                    if (prevIpc && prevIpc.monitor === root.monitor?.id && prevIpc.workspace?.name === root.pendingScrollWs) {
+                        const prevNow = root.rectForIpc(prevIpc);
+                        scrollDelta = Qt.point(prevNow.x - root.pendingScrollFrom.x, prevNow.y - root.pendingScrollFrom.y);
+                    }
+                    particles.startTransition(root.pendingScrollFrom, root.pendingScrollTo, root.time, scrollDelta, 0.28);
+                }
             }
 
             Timer {
                 id: retryTimer
 
-                interval: 60
-                onTriggered: {
-                    Hyprland.refreshToplevels();
-                    syncTimer.restart();
-                }
+                interval: 45
+                onTriggered: Hypr.extras.refreshActiveWindow()
             }
 
             // Smooth 60 Hz resting shimmer restricted to the 4 thin strips around the focused window
@@ -255,7 +237,7 @@ Scope {
                 easing.type: Easing.OutCubic
             }
 
-            Component.onCompleted: scheduleSync()
+            Component.onCompleted: syncFocus()
 
             // Full-screen particle overlay: completely idle (0 vertices, 0 repaints) at rest, native refresh rate in flight
             StyledWindow {
