@@ -14,6 +14,7 @@ import qs.services
 import qs.modules.areapicker
 import qs.modules.background
 import qs.modules.drawers
+import qs.modules.focusglow
 import qs.modules.lock
 import qs.daemons
 
@@ -46,6 +47,7 @@ ShellRoot {
 
     // Modules
     Background {}
+    FocusGlow {}
     Drawers {}
     AreaPicker {}
     Lock {

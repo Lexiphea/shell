@@ -10,6 +10,7 @@ qml_module(caelestia-components
         sparklineitem.cpp
         visualiserbars.cpp
         roundedmask.cpp
+        focusglowparticles.cpp
     LIBRARIES
         Qt::Gui
         Qt::Quick
@@ -31,6 +32,8 @@ qt_add_shaders(caelestia-components "components_shaders"
         shaders/visualiserbars.vert
         shaders/wavyline.frag
         shaders/wavyline.vert
+        shaders/focusglowparticles.frag
+        shaders/focusglowparticles.vert
 )
 
 # Used from QML ShaderEffects, so built for the same GLSL versions as Qt's default vertex shader
@@ -40,4 +43,5 @@ qt_add_shaders(caelestia-components "components_effect_shaders"
     PREFIX "/"
     FILES
         shaders/covermask.frag
+        shaders/focusglowring.frag
 )
