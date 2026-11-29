@@ -26,13 +26,8 @@ class FocusGlowParticles : public QQuickItem {
 public:
     explicit FocusGlowParticles(QQuickItem* parent = nullptr);
 
-    Q_INVOKABLE void startTransition(
-        const QRectF& fromRect,
-        const QRectF& toRect,
-        qreal currentTime,
-        const QPointF& scrollDelta = QPointF(0.0, 0.0),
-        qreal durationSec = 0.54
-    );
+    Q_INVOKABLE void startTransition(const QRectF& fromRect, const QRectF& toRect, qreal currentTime,
+        const QPointF& scrollDelta = QPointF(0.0, 0.0), qreal durationSec = 0.34);
     Q_INVOKABLE void advance(qreal dt);
     Q_INVOKABLE void clear();
 
@@ -79,14 +74,12 @@ private:
         float prevY = 0.0f;
         float startX = 0.0f;
         float startY = 0.0f;
-        float targetX = 0.0f;
-        float targetY = 0.0f;
+        float dx = 0.0f;
+        float dy = 0.0f;
         float carryVx = 0.0f;
         float carryVy = 0.0f;
-        float scatterX = 0.0f;
-        float scatterY = 0.0f;
-        float arcX = 0.0f;
-        float arcY = 0.0f;
+        float arcOffsetX = 0.0f;
+        float arcOffsetY = 0.0f;
         float scrollSpread = 0.0f;
         float sideBias = 0.0f;
         float edgeCenter = 0.0f;
@@ -109,7 +102,7 @@ private:
     void setActive(bool active);
     void setTargetTime(qreal t);
 
-    QColor m_ink = QColor::fromRgb(0xe4, 0xe0, 0xd8);
+    QColor m_ink = QColor::fromRgb(0xee, 0xea, 0xe2);
     qreal m_cell = 2.0;
     qreal m_dotSize = 1.0;
     qreal m_corner = 4.0;
@@ -118,6 +111,7 @@ private:
 
     bool m_active = false;
     bool m_firstTick = false;
+    bool m_inkDirty = true;
     qreal m_targetTime = 0.0;
     double m_elapsed = 0.0;
     double m_maxEnd = 0.0;

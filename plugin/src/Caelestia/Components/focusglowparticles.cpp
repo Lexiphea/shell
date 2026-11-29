@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <numeric>
 
 namespace caelestia::shell::components {
 
@@ -62,8 +61,7 @@ public:
 
     int compare(const QSGMaterial* other) const override {
         // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
-        const auto c =
-            std::memcmp(&uniforms, &static_cast<const ParticleMaterial*>(other)->uniforms, sizeof(uniforms));
+        const auto c = std::memcmp(&uniforms, &static_cast<const ParticleMaterial*>(other)->uniforms, sizeof(uniforms));
         return (c > 0) - (c < 0);
     }
 
@@ -166,7 +164,8 @@ inline double evalShimmer(double cx, double cy, const QRectF& rect, double time,
     return (0.16 + 0.84 * crest) * std::exp(-d / f) * edgeTaper;
 }
 
-// Broad, silky divergence-free 2D curl vector (long spatial wavelength so particles flow in sweeping curves, not squiggles)
+// Broad, silky divergence-free 2D curl vector (long spatial wavelength so particles flow in sweeping curves, not
+// squiggles)
 inline void evalCurl(double x, double y, double t, double seed, float& outX, float& outY) {
     const double kx1 = 0.0028;
     const double ky1 = 0.0031;
@@ -209,7 +208,8 @@ QVector<FocusGlowParticles::SampledDot> FocusGlowParticles::sampleRingCells(cons
     const double falloff = std::max(m_falloff, 1.0);
     const double perim = std::max(2.0 * (rect.width() + rect.height()), 1.0);
 
-    // Do not clamp to this monitor's bounds so cross-monitor flights can sample source/target rings on the adjacent monitor
+    // Do not clamp to this monitor's bounds so cross-monitor flights can sample source/target rings on the adjacent
+    // monitor
     const int minGx = static_cast<int>(std::floor((rect.left() - reach) / cell));
     const int maxGx = static_cast<int>(std::floor((rect.right() + reach) / cell));
     const int minGy = static_cast<int>(std::floor((rect.top() - reach) / cell));
@@ -238,15 +238,13 @@ QVector<FocusGlowParticles::SampledDot> FocusGlowParticles::sampleRingCells(cons
             const double s = alongPerimeter(cx - rect.x(), cy - rect.y(), rect.width(), rect.height());
             const float nx = static_cast<float>(std::clamp((cx - rect.x()) / rect.width(), 0.0, 1.0));
             const float ny = static_cast<float>(std::clamp((cy - rect.y()) / rect.height(), 0.0, 1.0));
-            dots.push_back(
-                SampledDot{
-                    static_cast<float>(gx * cell),
-                    static_cast<float>(gy * cell),
-                    static_cast<float>(s / perim),
-                    nx,
-                    ny,
-                }
-            );
+            dots.push_back(SampledDot{
+                static_cast<float>(gx * cell),
+                static_cast<float>(gy * cell),
+                static_cast<float>(s / perim),
+                nx,
+                ny,
+            });
         }
     };
 
@@ -269,12 +267,7 @@ QVector<FocusGlowParticles::SampledDot> FocusGlowParticles::sampleRingCells(cons
 }
 
 void FocusGlowParticles::startTransition(
-    const QRectF& fromRect,
-    const QRectF& toRect,
-    qreal currentTime,
-    const QPointF& scrollDelta,
-    qreal durationSec
-) {
+    const QRectF& fromRect, const QRectF& toRect, qreal currentTime, const QPointF& scrollDelta, qreal durationSec) {
     if (toRect.width() <= 0.0 || toRect.height() <= 0.0) {
         clear();
         return;
@@ -297,8 +290,10 @@ void FocusGlowParticles::startTransition(
 
     // Determine separation axes between source and target (for facing-edge pairing without inside-out funneling)
     const bool hasFrom = fromRect.width() > 0.0 && fromRect.height() > 0.0;
-    const bool apartX = hasFrom && (fromRect.right() <= toRect.left() + 36.0 || toRect.right() <= fromRect.left() + 36.0);
-    const bool apartY = hasFrom && (fromRect.bottom() <= toRect.top() + 36.0 || toRect.bottom() <= fromRect.top() + 36.0);
+    const bool apartX =
+        hasFrom && (fromRect.right() <= toRect.left() + 36.0 || toRect.right() <= fromRect.left() + 36.0);
+    const bool apartY =
+        hasFrom && (fromRect.bottom() <= toRect.top() + 36.0 || toRect.bottom() <= fromRect.top() + 36.0);
 
     // Build source particle pool: either live mid-flight particles (seamless redirect!) or exact cells of fromRect
     struct SourceEntry {
@@ -309,7 +304,6 @@ void FocusGlowParticles::startTransition(
         float mappedU;
         float sideBias;
         float edgeCenter;
-        bool fadingIn;
     };
 
     QVector<SourceEntry> sources;
@@ -324,7 +318,8 @@ void FocusGlowParticles::startTransition(
             const double py = static_cast<double>(p.y);
             const double s = alongPerimeter(px - toRect.x(), py - toRect.y(), toRect.width(), toRect.height());
             const float ny = static_cast<float>(std::clamp((py - toRect.y()) / toRect.height(), 0.0, 1.0));
-            sources.push_back(SourceEntry{ p.x, p.y, p.carryVx, p.carryVy, static_cast<float>(s / toPerim), ny - 0.5f, p.edgeCenter, false });
+            sources.push_back(SourceEntry{
+                p.x, p.y, p.carryVx, p.carryVy, static_cast<float>(s / toPerim), ny - 0.5f, p.edgeCenter });
         }
     } else if (hasFrom) {
         const auto fromDots = sampleRingCells(fromRect, static_cast<double>(currentTime));
@@ -332,11 +327,13 @@ void FocusGlowParticles::startTransition(
         for (const auto& d : fromDots) {
             const double dnx = static_cast<double>(apartX ? (1.0f - d.nx) : d.nx);
             const double dny = static_cast<double>(apartY ? (1.0f - d.ny) : d.ny);
-            const double mappedS = alongPerimeter(dnx * toRect.width(), dny * toRect.height(), toRect.width(), toRect.height());
+            const double mappedS =
+                alongPerimeter(dnx * toRect.width(), dny * toRect.height(), toRect.width(), toRect.height());
             const float edgeMidX = 1.0f - std::abs(2.0f * d.nx - 1.0f);
             const float edgeMidY = 1.0f - std::abs(2.0f * d.ny - 1.0f);
             const float ec = std::max(edgeMidX, edgeMidY);
-            sources.push_back(SourceEntry{ d.x, d.y, 0.0f, 0.0f, static_cast<float>(mappedS / toPerim), d.ny - 0.5f, ec, false });
+            sources.push_back(
+                SourceEntry{ d.x, d.y, 0.0f, 0.0f, static_cast<float>(mappedS / toPerim), d.ny - 0.5f, ec });
         }
     }
 
@@ -373,14 +370,8 @@ void FocusGlowParticles::startTransition(
     QVector<Particle> next;
     next.reserve(std::max(nTarget, nSource));
 
-    // Pair every target dot with a source dot via monotone perimeter correspondence
-    for (int i = 0; i < nTarget; ++i) {
-        const int si = (nTarget > 1)
-            ? static_cast<int>(std::llround(static_cast<double>(i) * (nSource - 1) / (nTarget - 1)))
-            : 0;
-        const auto& src = sources[std::clamp(si, 0, nSource - 1)];
-        const auto& dst = targetDots[i];
-
+    auto makeParticle = [&](const SourceEntry& src, const SampledDot& dst, int seedIdx, float radScale, bool fadingIn,
+                            bool fadingOut) {
         Particle p;
         p.x = src.x;
         p.y = src.y;
@@ -388,33 +379,46 @@ void FocusGlowParticles::startTransition(
         p.prevY = src.y;
         p.startX = src.x;
         p.startY = src.y;
-        p.targetX = dst.x;
-        p.targetY = dst.y;
+        p.dx = dst.x - src.x;
+        p.dy = dst.y - src.y;
         p.carryVx = std::clamp(src.vx, -1800.0f, 1800.0f);
         p.carryVy = std::clamp(src.vy, -1800.0f, 1800.0f);
-        const float angle = hash01(i, 1) * static_cast<float>(2.0 * kPi);
-        const float rad = 0.25f + 0.75f * hash01(i, 2);
-        p.scatterX = std::cos(angle) * rad;
-        p.scatterY = std::sin(angle) * rad;
-        // Precompute a smooth, static coherent curve vector at the path midpoint so dots flow smoothly without shaking
-        evalCurl(
-            0.5 * static_cast<double>(src.x + dst.x),
-            0.5 * static_cast<double>(src.y + dst.y),
-            m_flowSeed * 0.3,
-            m_flowSeed,
-            p.arcX,
-            p.arcY
-        );
-        p.scrollSpread = hash01(i, 3);
+
+        // Precompute static midpoint curl + organic scatter offset once so advance() never runs hypot/curl per frame
+        const float travel = std::hypot(p.dx, p.dy);
+        const float arcAmp = std::clamp(travel * 0.055f + m_scrollMag * 0.045f, 6.0f, 44.0f);
+        const float scatterAmp = std::clamp(travel * 0.042f + m_scrollMag * 0.035f, 5.0f, 36.0f);
+        float arcX = 0.0f;
+        float arcY = 0.0f;
+        evalCurl(0.5 * static_cast<double>(src.x + dst.x), 0.5 * static_cast<double>(src.y + dst.y), m_flowSeed * 0.3,
+            m_flowSeed, arcX, arcY);
+        const float angle = hash01(seedIdx, 1) * static_cast<float>(2.0 * kPi);
+        const float rad = radScale > 0.0f ? (0.25f + 0.75f * hash01(seedIdx, 2)) : 1.0f;
+        p.arcOffsetX = arcX * arcAmp + std::cos(angle) * rad * scatterAmp;
+        p.arcOffsetY = arcY * arcAmp + std::sin(angle) * rad * scatterAmp;
+
+        p.scrollSpread = hash01(seedIdx, 3);
         p.sideBias = src.sideBias;
         p.edgeCenter = src.edgeCenter;
-        p.fadingIn = (nTarget > nSource && (i % std::max(1, nTarget / std::max(1, nTarget - nSource))) == 0);
-        p.alpha = p.fadingIn ? 0.0f : 1.0f;
+        p.fadingIn = fadingIn;
+        p.fadingOut = fadingOut;
+        p.alpha = fadingIn ? 0.0f : 1.0f;
+        return p;
+    };
 
+    // Pair every target dot with a source dot via monotone perimeter correspondence
+    const int fadeInStride = nTarget > nSource ? std::max(1, nTarget / std::max(1, nTarget - nSource)) : 0;
+    for (int i = 0; i < nTarget; ++i) {
+        const int si =
+            (nTarget > 1) ? static_cast<int>(std::llround(static_cast<double>(i) * (nSource - 1) / (nTarget - 1))) : 0;
+        const auto& src = sources[std::clamp(si, 0, nSource - 1)];
+        const auto& dst = targetDots[i];
+        const bool fadingIn = fadeInStride > 0 && (i % fadeInStride) == 0;
+
+        auto p = makeParticle(src, dst, i, 1.0f, fadingIn, false);
         const double dNear = distToRect(static_cast<double>(src.x), static_cast<double>(src.y), toRect);
-        const double tr = std::hypot(static_cast<double>(dst.x - src.x), static_cast<double>(dst.y - src.y));
         maxDistToTarget = std::max(maxDistToTarget, dNear);
-        maxTravel = std::max(maxTravel, tr);
+        maxTravel = std::max(maxTravel, std::hypot(static_cast<double>(p.dx), static_cast<double>(p.dy)));
         next.push_back(p);
     }
 
@@ -423,41 +427,10 @@ void FocusGlowParticles::startTransition(
         const int excess = nSource - nTarget;
         const int step = std::max(1, nSource / excess);
         for (int i = 0; i < nSource && next.size() < nTarget + std::min(excess, 600); i += step) {
-            const auto& src = sources[i];
             const int ti = std::clamp(
-                static_cast<int>(std::llround(static_cast<double>(i) * (nTarget - 1) / std::max(1, nSource - 1))),
-                0,
-                nTarget - 1
-            );
-            const auto& dst = targetDots[ti];
-            Particle p;
-            p.x = src.x;
-            p.y = src.y;
-            p.prevX = src.x;
-            p.prevY = src.y;
-            p.startX = src.x;
-            p.startY = src.y;
-            p.targetX = dst.x;
-            p.targetY = dst.y;
-            p.carryVx = std::clamp(src.vx, -1800.0f, 1800.0f);
-            p.carryVy = std::clamp(src.vy, -1800.0f, 1800.0f);
-            const float angle = hash01(i + 4096, 1) * static_cast<float>(2.0 * kPi);
-            p.scatterX = std::cos(angle);
-            p.scatterY = std::sin(angle);
-            evalCurl(
-                0.5 * static_cast<double>(src.x + dst.x),
-                0.5 * static_cast<double>(src.y + dst.y),
-                m_flowSeed * 0.3,
-                m_flowSeed,
-                p.arcX,
-                p.arcY
-            );
-            p.scrollSpread = hash01(i + 4096, 3);
-            p.sideBias = src.sideBias;
-            p.edgeCenter = src.edgeCenter;
-            p.fadingOut = true;
-            p.alpha = 1.0f;
-            next.push_back(p);
+                static_cast<int>(std::llround(static_cast<double>(i) * (nTarget - 1) / std::max(1, nSource - 1))), 0,
+                nTarget - 1);
+            next.push_back(makeParticle(sources[i], targetDots[ti], i + 4096, 0.0f, false, true));
         }
     }
 
@@ -470,9 +443,8 @@ void FocusGlowParticles::startTransition(
     double maxProj = -1e9;
     if (scrollWave) {
         for (const auto& p : std::as_const(next)) {
-            const double proj =
-                static_cast<double>(p.startX) * static_cast<double>(scrollDirX) +
-                static_cast<double>(p.startY) * static_cast<double>(scrollDirY);
+            const double proj = static_cast<double>(p.startX) * static_cast<double>(scrollDirX) +
+                                static_cast<double>(p.startY) * static_cast<double>(scrollDirY);
             minProj = std::min(minProj, proj);
             maxProj = std::max(maxProj, proj);
         }
@@ -482,15 +454,14 @@ void FocusGlowParticles::startTransition(
     m_maxEnd = 0.0;
     for (int i = 0; i < next.size(); ++i) {
         auto& p = next[i];
-        const double tr = std::hypot(static_cast<double>(p.targetX - p.startX), static_cast<double>(p.targetY - p.startY));
+        const double tr = std::hypot(static_cast<double>(p.dx), static_cast<double>(p.dy));
         const double dNear = distToRect(static_cast<double>(p.startX), static_cast<double>(p.startY), toRect);
         const double jitter = static_cast<double>(hash01(i, 4));
 
         double waveNorm = 0.0;
         if (scrollWave && maxDistToTarget < 120.0) {
-            const double proj =
-                static_cast<double>(p.startX) * static_cast<double>(scrollDirX) +
-                static_cast<double>(p.startY) * static_cast<double>(scrollDirY);
+            const double proj = static_cast<double>(p.startX) * static_cast<double>(scrollDirX) +
+                                static_cast<double>(p.startY) * static_cast<double>(scrollDirY);
             waveNorm = std::clamp((proj - minProj) / projSpan, 0.0, 1.0);
         } else {
             waveNorm = std::clamp(dNear / maxDistToTarget, 0.0, 1.0);
@@ -524,7 +495,8 @@ void FocusGlowParticles::advance(qreal dt) {
         return;
 
     // Avoid a huge first-frame jump when FrameAnimation wakes from idle
-    const double step = m_firstTick ? std::min(static_cast<double>(dt), 0.012) : std::clamp(static_cast<double>(dt), 0.001, 0.04);
+    const double step =
+        m_firstTick ? std::min(static_cast<double>(dt), 0.012) : std::clamp(static_cast<double>(dt), 0.001, 0.04);
     m_firstTick = false;
     m_elapsed += step;
 
@@ -547,12 +519,8 @@ void FocusGlowParticles::advance(qreal dt) {
         const double inv = 1.0 - u;
         const double ease = 1.0 - inv * inv * inv * inv * inv;
 
-        const float dx = p.targetX - p.startX;
-        const float dy = p.targetY - p.startY;
-        const float travel = std::hypot(dx, dy);
-
-        float x = p.startX + dx * static_cast<float>(ease);
-        float y = p.startY + dy * static_cast<float>(ease);
+        float x = p.startX + p.dx * static_cast<float>(ease);
+        float y = p.startY + p.dy * static_cast<float>(ease);
 
         // Preserve gentle mid-flight momentum if redirected (e.g. rapid mouse pass-through across windows)
         if (p.carryVx != 0.0f || p.carryVy != 0.0f) {
@@ -560,10 +528,6 @@ void FocusGlowParticles::advance(qreal dt) {
             x += p.carryVx * mEnv;
             y += p.carryVy * mEnv;
         }
-
-        // Couple dispersion and arc strictly to spatial progress `ease` (NOT raw `u`), so particles disperse
-        // cleanly mid-flight and converge smoothly onto the new window with zero shaking on arrival
-        const float spatialEnv = static_cast<float>(std::sin(kPi * ease));
 
         // Scroll-ride sweeping arc when Hyprland's scrolling layout shifted the previous window
         if (m_scrollMag > 1.0f) {
@@ -576,12 +540,11 @@ void FocusGlowParticles::advance(qreal dt) {
             y += perpY * pinch;
         }
 
-        // Smooth static arc + organic dispersion mid-flight (zero time-oscillation = zero shaking)
+        // Couple static arc + dispersion strictly to spatial progress `ease` so particles converge cleanly on arrival
+        const float spatialEnv = static_cast<float>(std::sin(kPi * ease));
         if (spatialEnv > 0.0001f) {
-            const float arcAmp = std::clamp(travel * 0.055f + m_scrollMag * 0.045f, 6.0f, 44.0f);
-            const float scatterAmp = std::clamp(travel * 0.042f + m_scrollMag * 0.035f, 5.0f, 36.0f);
-            x += (p.arcX * arcAmp + p.scatterX * scatterAmp) * spatialEnv;
-            y += (p.arcY * arcAmp + p.scatterY * scatterAmp) * spatialEnv;
+            x += p.arcOffsetX * spatialEnv;
+            y += p.arcOffsetY * spatialEnv;
         }
 
         p.x = x;
@@ -630,14 +593,18 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
         mat->setFlag(QSGMaterial::Blending);
         node->setMaterial(mat);
         node->setFlag(QSGNode::OwnsMaterial);
+        m_inkDirty = true;
     }
 
-    auto* mat = static_cast<ParticleMaterial*>(node->material());
-    mat->uniforms.pad[0] = 0.0f;
-    mat->uniforms.pad[1] = 0.0f;
-    mat->uniforms.pad[2] = 0.0f;
-    writePremulColor(m_ink, mat->uniforms.ink);
-    node->markDirty(QSGNode::DirtyMaterial);
+    if (m_inkDirty) {
+        auto* mat = static_cast<ParticleMaterial*>(node->material());
+        mat->uniforms.pad[0] = 0.0f;
+        mat->uniforms.pad[1] = 0.0f;
+        mat->uniforms.pad[2] = 0.0f;
+        writePremulColor(m_ink, mat->uniforms.ink);
+        node->markDirty(QSGNode::DirtyMaterial);
+        m_inkDirty = false;
+    }
 
     auto* geom = node->geometry();
     if (!m_active || m_particles.isEmpty()) {
@@ -652,23 +619,23 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
     const float sz = static_cast<float>(m_dotSize);
     const float viewW = static_cast<float>(width());
     const float viewH = static_cast<float>(height());
+    const bool clipView = viewW > 0.0f && viewH > 0.0f;
+
+    auto isVisible = [&](const Particle& p) {
+        return p.alpha > 0.01f && (!clipView || (p.x + sz >= 0.0f && p.y + sz >= 0.0f && p.x <= viewW && p.y <= viewH));
+    };
 
     int visibleCount = 0;
     for (const auto& p : std::as_const(m_particles)) {
-        if (p.alpha <= 0.01f)
-            continue;
-        if (viewW > 0.0f && viewH > 0.0f && (p.x + sz < 0.0f || p.y + sz < 0.0f || p.x > viewW || p.y > viewH))
-            continue;
-        ++visibleCount;
+        if (isVisible(p))
+            ++visibleCount;
     }
 
     geom->allocate(visibleCount * 6);
     auto* v = static_cast<DotVertex*>(geom->vertexData());
 
     for (const auto& p : std::as_const(m_particles)) {
-        if (p.alpha <= 0.01f)
-            continue;
-        if (viewW > 0.0f && viewH > 0.0f && (p.x + sz < 0.0f || p.y + sz < 0.0f || p.x > viewW || p.y > viewH))
+        if (!isVisible(p))
             continue;
         // Snap to integer pixels so flying dots stay razor-sharp like the resting dither grid
         const float x0 = std::floor(p.x);
@@ -699,6 +666,7 @@ void FocusGlowParticles::setInk(const QColor& color) {
     if (m_ink == color)
         return;
     m_ink = color;
+    m_inkDirty = true;
     emit inkChanged();
     update();
 }

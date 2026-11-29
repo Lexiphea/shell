@@ -9,11 +9,26 @@ import qs.components.containers
 import qs.services
 
 // Monochrome dithered shimmer around the focused window. At rest, four thin corner-overlapping strips around the
-// window run a flowing R2-dithered shader without dirtying the window interior. When focus shifts (or Hyprland's
-// scrolling layout slides windows), a native C++ particle item spawns dots on the exact lit cells of the old ring
-// and flows them via coherent curl physics onto the exact lit cells of the new ring at native refresh rate.
+// window run a flowing R2-dithered shader without dirtying the window interior. When focus shifts (including across
+// monitors or via Hyprland's scrolling layout), a native C++ particle item spawns dots on the exact lit cells of the
+// old ring and flows them onto the exact lit cells of the new ring at native refresh rate.
 Scope {
     id: scope
+
+    // Global active-window geometry tracked across monitors so dots fly seamlessly across bezels
+    property string globalAddress: ""
+    property rect globalRect: Qt.rect(0, 0, 0, 0)
+    property int globalMonitor: -1
+    property string prevGlobalAddress: ""
+    property rect prevGlobalRect: Qt.rect(0, 0, 0, 0)
+    property int globalGen: 0
+    property bool fastPoll: false
+
+    readonly property var activeWin: Hypr.extras.activeWindow
+
+    function copyRect(r: rect): rect {
+        return Qt.rect(r.x, r.y, r.width, r.height);
+    }
 
     function reloadLayerRules(): void {
         Hypr.setLayerRules("caelestia-focusglow", {
@@ -22,27 +37,9 @@ Scope {
         });
     }
 
-    Component.onCompleted: {
-        reloadLayerRules();
-        Hyprland.refreshToplevels();
-        Hypr.extras.refreshActiveWindow();
-    }
-
-    // Track global active window geometry across all monitors so dots can fly seamlessly across bezels
-    property string globalAddress: ""
-    property rect globalRect: Qt.rect(0, 0, 0, 0)
-    property int globalMonitor: -1
-    property string prevGlobalAddress: ""
-    property rect prevGlobalRect: Qt.rect(0, 0, 0, 0)
-    property int globalGen: 0
-
-    readonly property var activeWin: Hypr.extras.activeWindow
-    readonly property string globalKey: activeWin?.address ? `${activeWin.address}:${activeWin.monitor}:${activeWin.fullscreen}:${activeWin.x},${activeWin.y},${activeWin.width},${activeWin.height}` : ""
-
-    onGlobalKeyChanged: {
+    function updateGlobal(): void {
         const w = activeWin;
-        const ok = !!w?.address && w.mapped !== false && !w.fullscreen;
-        if (!ok) {
+        if (!w?.address || w.mapped === false || w.fullscreen) {
             prevGlobalAddress = "";
             prevGlobalRect = Qt.rect(0, 0, 0, 0);
             globalAddress = "";
@@ -54,7 +51,7 @@ Scope {
         const nextRect = Qt.rect(w.x, w.y, w.width, w.height);
         if (w.address !== globalAddress) {
             prevGlobalAddress = globalAddress;
-            prevGlobalRect = Qt.rect(globalRect.x, globalRect.y, globalRect.width, globalRect.height);
+            prevGlobalRect = copyRect(globalRect);
             globalAddress = w.address;
             globalMonitor = w.monitor;
         }
@@ -62,22 +59,19 @@ Scope {
         globalGen++;
     }
 
-    // Hyprland's event socket does not emit resize/colresize events, so poll j/activewindow lightly over the local
-    // Unix socket (fast while a resize/drag is happening, relaxed when idle) to keep the border glued to window edges
-    property bool fastPoll: false
-
-    Timer {
-        id: fastPollDecay
-
-        interval: 450
-        onTriggered: scope.fastPoll = false
+    Component.onCompleted: {
+        reloadLayerRules();
+        Hyprland.refreshToplevels();
+        Hypr.extras.refreshActiveWindow();
+        updateGlobal();
     }
 
-    Timer {
-        running: true
-        repeat: true
-        interval: scope.fastPoll ? 33 : 120
-        onTriggered: Hypr.extras.refreshActiveWindow()
+    Connections {
+        function onActiveWindowChanged(): void {
+            scope.updateGlobal();
+        }
+
+        target: Hypr.extras
     }
 
     Connections {
@@ -86,6 +80,22 @@ Scope {
         }
 
         target: Hypr
+    }
+
+    // Hyprland's event socket does not emit resize/colresize events, so poll j/activewindow lightly over the local
+    // Unix socket while a non-fullscreen window is active (faster during an active drag/resize)
+    Timer {
+        id: fastPollDecay
+
+        interval: 450
+        onTriggered: scope.fastPoll = false
+    }
+
+    Timer {
+        running: scope.globalAddress !== ""
+        repeat: true
+        interval: scope.fastPoll ? 33 : 120
+        onTriggered: Hypr.extras.refreshActiveWindow()
     }
 
     Variants {
@@ -97,10 +107,7 @@ Scope {
             required property ShellScreen modelData
 
             readonly property HyprlandMonitor monitor: Hypr.monitorFor(modelData)
-            readonly property var activeWin: Hypr.extras.activeWindow
-            readonly property bool monitorFullscreen: !!activeWin?.fullscreen && activeWin.monitor === monitor?.id
-            // Driven by scope.globalGen so global/prevGlobalRect are always updated before per-monitor syncFocus() runs
-            readonly property string activeKey: `${scope.globalGen}:${monitor?.id ?? -1}:${monitor?.x ?? 0},${monitor?.y ?? 0}`
+            readonly property bool monitorFullscreen: !!scope.activeWin?.fullscreen && scope.activeWin.monitor === monitor?.id
             readonly property color ink: "#eeeae2"
             readonly property real dotOpacity: 0.95
             readonly property real cell: 2.0
@@ -111,41 +118,25 @@ Scope {
 
             property string shown: ""
             property rect nowRect: Qt.rect(0, 0, 0, 0)
-            // Resting strips stay pinned to stripRect and only move to nowRect once particles finish landing,
-            // preventing the strips from flashing onto the new window before the flight starts
+            // Resting strips stay pinned to stripRect until particles finish landing so they never flash early
             property rect stripRect: Qt.rect(0, 0, 0, 0)
-            property string pendingScrollAddr: ""
-            property rect pendingScrollFrom: Qt.rect(0, 0, 0, 0)
-            property rect pendingScrollTo: Qt.rect(0, 0, 0, 0)
-            property string pendingScrollWs: ""
+            property var pendingScroll: null
             property real gain: 0
             property real time: 0
             readonly property bool travelling: particles.active
 
-            function copyRect(r: rect): rect {
-                return Qt.rect(r.x, r.y, r.width, r.height);
-            }
-
-            function rectForWin(w: var): rect {
-                if (!w?.address || !monitor)
+            function toLocal(x: real, y: real, w: real, h: real): rect {
+                if (!monitor || w <= 0 || h <= 0)
                     return Qt.rect(0, 0, 0, 0);
-                return Qt.rect(w.x - monitor.x, w.y - monitor.y, w.width, w.height);
-            }
-
-            function rectForIpc(ipc: var): rect {
-                if (!ipc?.at || !ipc?.size || !monitor)
-                    return Qt.rect(0, 0, 0, 0);
-                return Qt.rect(ipc.at[0] - monitor.x, ipc.at[1] - monitor.y, ipc.size[0], ipc.size[1]);
+                return Qt.rect(x - monitor.x, y - monitor.y, w, h);
             }
 
             function findToplevelIpc(addr: string): var {
                 if (!addr)
                     return null;
-                const list = Hypr.toplevels?.values ?? [];
-                for (let i = 0; i < list.length; ++i) {
-                    const obj = list[i]?.lastIpcObject;
-                    if (obj?.address === addr)
-                        return obj;
+                for (const t of Hypr.toplevels?.values ?? []) {
+                    if (t?.lastIpcObject?.address === addr)
+                        return t.lastIpcObject;
                 }
                 return null;
             }
@@ -161,9 +152,7 @@ Scope {
             function clip(x: real, y: real, w: real, h: real): rect {
                 const l = Math.max(x, 0);
                 const t = Math.max(y, 0);
-                const r = Math.min(x + w, modelData.width);
-                const b = Math.min(y + h, modelData.height);
-                return Qt.rect(l, t, Math.max(r - l, 1), Math.max(b - t, 1));
+                return Qt.rect(l, t, Math.max(Math.min(x + w, modelData.width) - l, 1), Math.max(Math.min(y + h, modelData.height) - t, 1));
             }
 
             function fade(to: real): void {
@@ -173,19 +162,20 @@ Scope {
                 gainAnim.restart();
             }
 
-            function rectFromGlobal(r: rect): rect {
-                if (!monitor || r.width <= 0 || r.height <= 0)
-                    return Qt.rect(0, 0, 0, 0);
-                return Qt.rect(r.x - monitor.x, r.y - monitor.y, r.width, r.height);
+            function launch(fromRect: rect, toRect: rect, toGain: real, dur: real, scrollDelta = Qt.point(0, 0)): void {
+                scrollTimer.stop();
+                gainAnim.stop();
+                gain = toGain;
+                particles.startTransition(fromRect, toRect, root.time, scrollDelta, dur);
             }
 
             function syncFocus(): void {
-                const w = activeWin;
+                const w = scope.activeWin;
                 const focused = !!w?.address && w.mapped !== false && w.monitor === monitor?.id && !w.fullscreen;
                 const address = focused ? w.address : "";
-                const target = focused ? rectForWin(w) : Qt.rect(0, 0, 0, 0);
+                const target = focused ? toLocal(w.x, w.y, w.width, w.height) : Qt.rect(0, 0, 0, 0);
 
-                // If scrolling layout IPC hasn't finished pulling an off-screen window onto the monitor yet, retry briefly
+                // Retry briefly if scrolling-layout IPC hasn't finished pulling an off-screen window onto the monitor
                 if (focused && !isOnScreen(target)) {
                     if (!retryTimer.running)
                         retryTimer.restart();
@@ -193,17 +183,14 @@ Scope {
                 }
 
                 if (!address) {
-                    scrollTimer.stop();
-                    // If focus moved to a non-fullscreen window on ANOTHER monitor, fly dots off our bezel toward it
                     if (shown && nowRect.width > 0 && nowRect.height > 0 && scope.globalAddress && scope.globalMonitor !== monitor?.id && scope.globalRect.width > 0) {
-                        const fromRect = copyRect(nowRect);
-                        const toOther = rectFromGlobal(scope.globalRect);
+                        const fromRect = scope.copyRect(nowRect);
+                        const g = scope.globalRect;
                         shown = "";
-                        gainAnim.stop();
-                        gain = 0;
-                        particles.startTransition(fromRect, toOther, root.time, Qt.point(0, 0), 0.34);
+                        launch(fromRect, toLocal(g.x, g.y, g.width, g.height), 0, 0.34);
                         return;
                     }
+                    scrollTimer.stop();
                     particles.clear();
                     shown = "";
                     fade(0);
@@ -211,68 +198,86 @@ Scope {
                 }
 
                 if (!shown || nowRect.width <= 0 || nowRect.height <= 0) {
-                    scrollTimer.stop();
-                    const toRect = copyRect(target);
-                    nowRect = copyRect(toRect);
+                    nowRect = scope.copyRect(target);
                     shown = address;
-                    // If focus arrived from a window on ANOTHER monitor, fly dots in seamlessly across the bezel
                     if (scope.prevGlobalAddress && scope.prevGlobalAddress !== address && scope.prevGlobalRect.width > 0) {
-                        const fromOther = rectFromGlobal(scope.prevGlobalRect);
-                        gainAnim.stop();
-                        gain = 1;
-                        particles.startTransition(fromOther, toRect, root.time, Qt.point(0, 0), 0.34);
+                        const p = scope.prevGlobalRect;
+                        launch(toLocal(p.x, p.y, p.width, p.height), target, 1, 0.34);
                         return;
                     }
+                    scrollTimer.stop();
                     particles.clear();
-                    stripRect = copyRect(toRect);
+                    stripRect = scope.copyRect(target);
                     fade(1);
                     return;
                 }
 
                 if (address !== shown) {
                     const prevAddr = shown;
-                    // Explicit value copy: in QML `const fromRect = nowRect` keeps a live property reference
-                    const fromRect = copyRect(nowRect);
-                    const toRect = copyRect(target);
-                    nowRect = copyRect(toRect);
+                    // Copy explicitly: in QML `const fromRect = nowRect` keeps a live property reference
+                    const fromRect = scope.copyRect(nowRect);
+                    nowRect = scope.copyRect(target);
                     shown = address;
-                    gainAnim.stop();
-                    gain = 1;
 
-                    // If the new window landed in the exact same screen slot (Hyprland scrolling layout shifted the
-                    // strip), wait one brief tick for Hyprland.refreshToplevels() to report where prevAddr scrolled to
-                    if (rectDelta(fromRect, toRect) < 40) {
-                        pendingScrollAddr = prevAddr;
-                        pendingScrollFrom = copyRect(fromRect);
-                        pendingScrollTo = copyRect(toRect);
-                        pendingScrollWs = w.workspace ?? "";
+                    // Same screen slot means Hyprland's scrolling layout shifted the strip; grab where prevAddr moved
+                    if (rectDelta(fromRect, target) < 40) {
+                        gainAnim.stop();
+                        gain = 1;
+                        pendingScroll = {
+                            addr: prevAddr,
+                            from: fromRect,
+                            to: scope.copyRect(target),
+                            ws: w.workspace ?? ""
+                        };
                         Hyprland.refreshToplevels();
                         scrollTimer.restart();
                         return;
                     }
 
-                    scrollTimer.stop();
-                    particles.startTransition(fromRect, toRect, root.time, Qt.point(0, 0), 0.34);
+                    launch(fromRect, target, 1, 0.34);
                     return;
                 }
 
-                // Same window resized or dragged: keep border tightly glued to the live window geometry
+                // Same window resized or dragged: keep border tightly glued to live geometry
                 const delta = rectDelta(nowRect, target);
                 if (delta > 0.5) {
                     scope.fastPoll = true;
                     fastPollDecay.restart();
-                    const prevRect = copyRect(nowRect);
-                    const toRect = copyRect(target);
-                    nowRect = copyRect(toRect);
+                    const prevRect = scope.copyRect(nowRect);
+                    nowRect = scope.copyRect(target);
                     if (particles.active && delta > 8) {
-                        particles.startTransition(prevRect, toRect, root.time, Qt.point(0, 0), 0.24);
+                        particles.startTransition(prevRect, target, root.time, Qt.point(0, 0), 0.24);
                     } else if (!particles.active) {
-                        stripRect = copyRect(toRect);
+                        stripRect = scope.copyRect(target);
                     }
                 }
             }
 
-            onActiveKeyChanged: syncFocus()
+            // Driven by scope.globalGen so global/prevGlobalRect are updated before per-monitor syncFocus() runs
+            Connections {
+                function onGlobalGenChanged(): void {
+                    root.syncFocus();
+                }
+
+                target: scope
+            }
+
+            Connections {
+                function onIdChanged(): void {
+                    root.syncFocus();
+                }
+
+                function onXChanged(): void {
+                    root.syncFocus();
+                }
+
+                function onYChanged(): void {
+                    root.syncFocus();
+                }
+
+                target: root.monitor
+            }
+
             onMonitorChanged: syncFocus()
 
             Timer {
@@ -280,13 +285,16 @@ Scope {
 
                 interval: 24
                 onTriggered: {
-                    const prevIpc = root.findToplevelIpc(root.pendingScrollAddr);
+                    const pending = root.pendingScroll;
+                    if (!pending)
+                        return;
+                    const prevIpc = root.findToplevelIpc(pending.addr);
                     let scrollDelta = Qt.point(0, 0);
-                    if (prevIpc && prevIpc.monitor === root.monitor?.id && prevIpc.workspace?.name === root.pendingScrollWs) {
-                        const prevNow = root.rectForIpc(prevIpc);
-                        scrollDelta = Qt.point(prevNow.x - root.pendingScrollFrom.x, prevNow.y - root.pendingScrollFrom.y);
+                    if (prevIpc?.at && prevIpc?.size && prevIpc.monitor === root.monitor?.id && prevIpc.workspace?.name === pending.ws) {
+                        const prevNow = root.toLocal(prevIpc.at[0], prevIpc.at[1], prevIpc.size[0], prevIpc.size[1]);
+                        scrollDelta = Qt.point(prevNow.x - pending.from.x, prevNow.y - pending.from.y);
                     }
-                    particles.startTransition(root.pendingScrollFrom, root.pendingScrollTo, root.time, scrollDelta, 0.36);
+                    particles.startTransition(pending.from, pending.to, root.time, scrollDelta, 0.36);
                 }
             }
 
@@ -344,8 +352,7 @@ Scope {
 
                     onFinished: {
                         if (root.shown) {
-                            // Move resting strips to the destination and resume at the exact pixel-matched targetTime
-                            root.stripRect = root.copyRect(root.nowRect);
+                            root.stripRect = scope.copyRect(root.nowRect);
                             root.time = particles.targetTime;
                         } else {
                             root.gain = 0;

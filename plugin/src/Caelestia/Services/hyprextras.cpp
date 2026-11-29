@@ -4,6 +4,7 @@
 #include <qjsonarray.h>
 #include <qlocalsocket.h>
 #include <qloggingcategory.h>
+#include <qset.h>
 #include <qvariant.h>
 
 #include "hyprdevices.hpp"
@@ -231,14 +232,25 @@ void HyprExtras::readEvent() {
 }
 
 void HyprExtras::handleEvent(const QString& event) {
+    static const QSet<QString> kActiveWindowEvents = {
+        u"activewindowv2"_s,
+        u"openwindow"_s,
+        u"closewindow"_s,
+        u"movewindow"_s,
+        u"movewindowv2"_s,
+        u"fullscreen"_s,
+        u"changefloatingmode"_s,
+        u"workspace"_s,
+        u"workspacev2"_s,
+        u"activespecial"_s,
+        u"focusedmon"_s,
+        u"focusedmonv2"_s,
+    };
     if (event == u"configreloaded"_s) {
         refreshOptions();
     } else if (event == u"activelayout"_s) {
         refreshDevices();
-    } else if (event == u"activewindowv2"_s || event == u"openwindow"_s || event == u"closewindow"_s ||
-               event == u"movewindow"_s || event == u"movewindowv2"_s || event == u"fullscreen"_s ||
-               event == u"changefloatingmode"_s || event == u"workspace"_s || event == u"workspacev2"_s ||
-               event == u"activespecial"_s || event == u"focusedmon"_s || event == u"focusedmonv2"_s) {
+    } else if (kActiveWindowEvents.contains(event)) {
         refreshActiveWindow();
     }
 }
@@ -274,14 +286,15 @@ HyprExtras::SocketPtr HyprExtras::makeRequest(
         socket->flush();
     });
 
-    QObject::connect(socket.data(), &QLocalSocket::errorOccurred, this, [this, socket, request, callback](QLocalSocket::LocalSocketError err) {
-        auto sock = socket;
-        auto cb = callback;
-        qCWarning(lcHypr) << "makeRequest: error making request:" << err << "| request:" << request;
-        sock->disconnect(this);
-        sock->close();
-        cb(false, {});
-    });
+    QObject::connect(socket.data(), &QLocalSocket::errorOccurred, this,
+        [this, socket, request, callback](QLocalSocket::LocalSocketError err) {
+            auto sock = socket;
+            auto cb = callback;
+            qCWarning(lcHypr) << "makeRequest: error making request:" << err << "| request:" << request;
+            sock->disconnect(this);
+            sock->close();
+            cb(false, {});
+        });
 
     socket->connectToServer(m_requestSocket);
 
