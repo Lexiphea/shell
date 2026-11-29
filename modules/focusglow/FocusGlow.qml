@@ -137,6 +137,10 @@ Scope {
             property var pendingScroll: null
             property real gain: 0
 
+            // A show-on-hover bar slides over the window, so the resting ring's left edge follows the bar's live width
+            readonly property real barEdge: ShellState.componentsFor(modelData)?.bar?.width ?? 0
+            readonly property rect ringRect: stripRect.x >= barEdge ? stripRect : Qt.rect(barEdge, stripRect.y, Math.max(0, stripRect.x + stripRect.width - barEdge), stripRect.height)
+
             function toLocal(x: real, y: real, w: real, h: real): rect {
                 if (!monitor || w <= 0 || h <= 0)
                     return Qt.rect(0, 0, 0, 0);
@@ -348,7 +352,7 @@ Scope {
                     corner: root.corner
                     falloff: root.falloff
                     reach: root.reach
-                    stripRect: root.stripRect
+                    stripRect: root.ringRect
                     gain: root.gain
 
                     onFinished: {
