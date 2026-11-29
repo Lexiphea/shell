@@ -51,8 +51,8 @@ Item {
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
 
-        // Kept alive between opens so the launcher doesn't rebuild every time it is shown
-        active: Config.launcher.enabled
+        // Preloaded once the monitor has had focus so the animation starts immediately
+        active: Config.launcher.enabled && (root.screenState.preload || root.visible)
 
         sourceComponent: Content {
             screenState: root.screenState
