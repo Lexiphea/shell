@@ -33,7 +33,7 @@ namespace caelestia::shell::services {
 CavaProcessor::CavaProcessor(QObject* parent)
     : AudioProcessor(parent)
     , m_plan(nullptr)
-    , m_in(new double[ac::k_bufferSize])
+    , m_in(nullptr)
     , m_out(nullptr)
     , m_bars(0) {};
 
@@ -42,8 +42,18 @@ CavaProcessor::~CavaProcessor() {
     delete[] m_in;
 }
 
+void CavaProcessor::onStart() {
+    m_started = true;
+    if (!m_in) {
+        m_in = new double[ac::k_bufferSize];
+    }
+    if (m_bars > 0 && !m_plan) {
+        initPlan();
+    }
+}
+
 void CavaProcessor::process() {
-    if (!m_plan) {
+    if (!m_plan || !m_in) {
         return;
     }
 
@@ -64,36 +74,31 @@ void CavaProcessor::process() {
     cava_execute(m_in, count, m_out, m_plan);
 
     // Apply monstercat filter
-    QVector<double> values(m_bars);
+    m_scratch.resize(m_bars);
 
     // Left to right pass
     const double inv = 1.0 / 1.5;
     double carry = 0.0;
     for (int i = 0; i < m_bars; ++i) {
         carry = std::max(m_out[i], carry * inv);
-        values[i] = carry;
+        m_scratch[i] = carry;
     }
 
     // Right to left pass and combine
     carry = 0.0;
     for (int i = m_bars - 1; i >= 0; --i) {
         carry = std::max(m_out[i], carry * inv);
-        values[i] = std::max(values[i], carry);
+        m_scratch[i] = std::max(m_scratch[i], carry);
     }
 
     // Update values
-    if (values != m_values) {
-        m_values = std::move(values);
+    if (m_scratch != m_values) {
+        m_values = m_scratch;
         emit valuesChanged(m_values);
     }
 }
 
-void CavaProcessor::setBars(int bars) {
-    if (m_bars == bars) {
-        return;
-    }
-
-    m_bars = bars;
+void CavaProcessor::initPlan() {
     cleanup();
     if (m_bars > 0) {
         // cava plans its FFTs with FFTW_MEASURE, which times candidate algorithms for ~0.3s of CPU on every start.
@@ -103,6 +108,18 @@ void CavaProcessor::setBars(int bars) {
         m_plan = cava_init(m_bars, ac::k_sampleRate, 1, 1, 0.85, 50, 10000);
         fftw_export_wisdom_to_filename(wisdom.constData());
         m_out = new double[static_cast<size_t>(m_bars)];
+        m_scratch.resize(m_bars);
+    }
+}
+
+void CavaProcessor::setBars(int bars) {
+    if (m_bars == bars) {
+        return;
+    }
+
+    m_bars = bars;
+    if (m_started) {
+        initPlan();
     }
 }
 
@@ -147,8 +164,12 @@ void CavaProvider::setBars(int bars) {
     emit barsChanged();
     emit valuesChanged();
 
-    QMetaObject::invokeMethod(
-        static_cast<CavaProcessor*>(m_processor), &CavaProcessor::setBars, Qt::QueuedConnection, bars);
+    if (isThreadRunning()) {
+        QMetaObject::invokeMethod(
+            static_cast<CavaProcessor*>(m_processor), &CavaProcessor::setBars, Qt::QueuedConnection, bars);
+    } else {
+        static_cast<CavaProcessor*>(m_processor)->setBars(bars);
+    }
 }
 
 QVector<double> CavaProvider::values() const {

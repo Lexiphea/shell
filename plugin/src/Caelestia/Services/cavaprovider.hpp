@@ -21,6 +21,7 @@ signals:
     void valuesChanged(QVector<double> values);
 
 protected:
+    void onStart() override;
     void process() override;
 
 private:
@@ -29,9 +30,12 @@ private:
     double* m_out;
 
     int m_bars;
+    bool m_started = false;
     QVector<double> m_values;
+    QVector<double> m_scratch;
     quint64 m_cursor = 0;
 
+    void initPlan();
     void cleanup();
 };
 
