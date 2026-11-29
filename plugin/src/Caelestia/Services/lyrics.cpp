@@ -9,6 +9,8 @@
 #include <qurlquery.h>
 
 #include <algorithm>
+#include <limits>
+#include <utility>
 
 #include "config/rootnodes.hpp"
 #include "config/serviceconfig.hpp"
@@ -29,6 +31,23 @@ namespace {
 
 constexpr int k_loadDebounceMs = 50;
 constexpr qreal k_indexFudge = 0.1;
+constexpr qreal k_maxDurationSecs = static_cast<qreal>(std::numeric_limits<int>::max());
+constexpr int k_lrclibMaxDurationSecs = 3600;
+
+[[nodiscard]] qreal sanitizeDuration(qreal duration) {
+    if (!qIsFinite(duration) || duration <= 0.0 || duration >= k_maxDurationSecs) {
+        return 0.0;
+    }
+    return duration;
+}
+
+[[nodiscard]] bool isUsableLrclibDuration(qreal duration) {
+    if (duration <= 0.0 || !qIsFinite(duration) || duration >= k_maxDurationSecs) {
+        return false;
+    }
+    const int secs = qRound(duration);
+    return secs >= 1 && secs <= k_lrclibMaxDurationSecs;
+}
 
 [[nodiscard]] const QHash<QByteArray, QByteArray>& netEaseHeaders() {
     static const QHash<QByteArray, QByteArray> k_h = {
@@ -214,25 +233,48 @@ qreal Lyrics::timeForIndex(int index) const {
 void Lyrics::setTrack(const QString& artist, const QString& title, const QString& album, qreal duration) {
     const QString a = artist.trimmed();
     const QString t = title.trimmed();
+    const QString al = album.trimmed();
+    const qreal d = sanitizeDuration(duration);
 
-    if (a == m_artist && t == m_title && album == m_album && qFuzzyCompare(duration + 1.0, m_duration + 1.0)) {
+    if (a == m_artist && t == m_title && al == m_album) {
+        // Duration is only a lookup hint: latch at most one unknown -> known transition
+        // so players reporting a moving length (e.g. live/MSE streams) never trigger a loop.
+        if (m_duration > 0.0 || d <= 0.0) {
+            return;
+        }
+        m_duration = d;
+        if (!m_loadDebounce->isActive() && !m_loading && !m_hasLyrics && !hasSavedSelection() &&
+            m_lastLrclibQueriedWithoutDuration && isUsableLrclibDuration(m_duration)) {
+            m_lastLrclibQueriedWithoutDuration = false;
+            cancelInFlight();
+            setLoading(true);
+            tryLrclib(newRequestId(), false);
+        }
         return;
     }
 
     m_artist = a;
     m_title = t;
-    m_album = album;
-    m_duration = duration;
+    m_album = al;
+    m_duration = d;
+    m_lastLrclibQueriedWithoutDuration = false;
 
     scheduleLoad();
 }
 
 void Lyrics::clearTrack() {
+    m_loadDebounce->stop();
     cancelInFlight();
     m_artist.clear();
     m_title.clear();
     m_album.clear();
     m_duration = 0.0;
+    m_lastLrclibQueriedWithoutDuration = false;
+
+    if (m_selected.isValid()) {
+        m_selected = {};
+        emit selectedCandidateChanged();
+    }
 
     clearLines();
     setLoading(false);
@@ -299,13 +341,16 @@ int Lyrics::newRequestId() {
 }
 
 void Lyrics::cancelInFlight() {
-    for (const auto& ptr : std::as_const(m_pendingReplies)) {
+    // Invalidate current request ID before aborting, as QNetworkReply::abort()
+    // can emit finished() synchronously and would otherwise chain the stale request.
+    ++m_currentRequestId;
+    const auto replies = std::exchange(m_pendingReplies, {});
+    for (const auto& ptr : replies) {
         if (auto* const reply = ptr.data()) {
             reply->abort();
             reply->deleteLater();
         }
     }
-    m_pendingReplies.clear();
 }
 
 void Lyrics::trackReply(QNetworkReply* reply) {
@@ -313,6 +358,15 @@ void Lyrics::trackReply(QNetworkReply* reply) {
         return;
     }
     m_pendingReplies.append(QPointer<QNetworkReply>(reply));
+}
+
+bool Lyrics::hasSavedSelection() const {
+    const QString key = trackKey();
+    if (key.isEmpty()) {
+        return false;
+    }
+    const QJsonObject saved = m_lyricsMap.value(key).toObject();
+    return !saved.value(u"backend"_s).toString().isEmpty() && !saved.value(u"id"_s).toString().isEmpty();
 }
 
 void Lyrics::doLoad() {
@@ -324,9 +378,15 @@ void Lyrics::doLoad() {
 
     cancelInFlight();
     const int reqId = newRequestId();
+    m_lastLrclibQueriedWithoutDuration = false;
 
     setLoading(true);
     clearLines();
+
+    // Clear stale selection before restoring prefs so a same-track reload doesn't
+    // short-circuit in setSelectedCandidate() and leave loading stuck true.
+    const bool hadSelected = m_selected.isValid();
+    m_selected = {};
 
     // Restore per-track prefs (offset, last-selected backend/id)
     m_settingFromPrefs = true;
@@ -346,6 +406,10 @@ void Lyrics::doLoad() {
         setSelectedCandidate(restored);
         m_settingFromPrefs = false;
         return;
+    }
+
+    if (hadSelected) {
+        emit selectedCandidateChanged();
     }
 
     // Primary attempt by preferred backend
@@ -368,6 +432,12 @@ void Lyrics::doLoad() {
 
 void Lyrics::chainNext(LyricsBackend justFailed, int reqId) {
     if (m_preferredBackend != LyricsBackend::Auto) {
+        if (justFailed == LyricsBackend::LRCLIB && m_lastLrclibQueriedWithoutDuration &&
+            isUsableLrclibDuration(m_duration)) {
+            m_lastLrclibQueriedWithoutDuration = false;
+            tryLrclib(reqId, false);
+            return;
+        }
         // Non-auto modes don't chain
         setLoading(false);
         return;
@@ -377,10 +447,20 @@ void Lyrics::chainNext(LyricsBackend justFailed, int reqId) {
         tryLrclib(reqId);
         return;
     case LyricsBackend::LRCLIB:
+        if (m_lastLrclibQueriedWithoutDuration && isUsableLrclibDuration(m_duration)) {
+            m_lastLrclibQueriedWithoutDuration = false;
+            tryLrclib(reqId);
+            return;
+        }
         tryNetEase(reqId);
         return;
     case LyricsBackend::NetEase:
     default:
+        if (m_lastLrclibQueriedWithoutDuration && isUsableLrclibDuration(m_duration)) {
+            m_lastLrclibQueriedWithoutDuration = false;
+            tryLrclib(reqId, false);
+            return;
+        }
         setLoading(false);
         return;
     }
@@ -425,7 +505,7 @@ void Lyrics::tryLocal(int reqId) {
     chainNext(LyricsBackend::Local, reqId);
 }
 
-void Lyrics::tryLrclib(int reqId) {
+void Lyrics::tryLrclib(int reqId, bool allowChain) {
     if (reqId != m_currentRequestId) {
         return;
     }
@@ -440,23 +520,32 @@ void Lyrics::tryLrclib(int reqId) {
         q.addQueryItem(u"album_name"_s, m_album);
     }
 
-    constexpr qreal k_maxDurationSecs = std::numeric_limits<int>::max();
-    if (m_duration > 0 && qIsFinite(m_duration) && m_duration < k_maxDurationSecs) {
+    if (isUsableLrclibDuration(m_duration)) {
+        m_lastLrclibQueriedWithoutDuration = false;
         q.addQueryItem(u"duration"_s, QString::number(qRound(m_duration)));
+    } else {
+        m_lastLrclibQueriedWithoutDuration = (m_duration <= 0.0);
     }
     url.setQuery(q);
 
     auto* reply = getJson(url, lrclibHeaders());
     trackReply(reply);
 
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, reqId] {
+    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, reqId, allowChain] {
         reply->deleteLater();
         if (reqId != m_currentRequestId) {
             return;
         }
+        const auto onMiss = [this, reqId, allowChain] {
+            if (allowChain) {
+                chainNext(LyricsBackend::LRCLIB, reqId);
+            } else {
+                setLoading(false);
+            }
+        };
         if (reply->error() != QNetworkReply::NoError) {
             qCDebug(lcLyrics) << "lrclib /get error:" << reply->errorString();
-            chainNext(LyricsBackend::LRCLIB, reqId);
+            onMiss();
             return;
         }
         const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
@@ -466,13 +555,13 @@ void Lyrics::tryLrclib(int reqId) {
 
         if (synced.isEmpty()) {
             qCDebug(lcLyrics) << "lrclib: no syncedLyrics for" << m_artist << "-" << m_title;
-            chainNext(LyricsBackend::LRCLIB, reqId);
+            onMiss();
             return;
         }
 
         const auto lines = parseLrc(synced);
         if (lines.isEmpty()) {
-            chainNext(LyricsBackend::LRCLIB, reqId);
+            onMiss();
             return;
         }
 

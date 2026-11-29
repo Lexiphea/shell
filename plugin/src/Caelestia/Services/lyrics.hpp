@@ -72,9 +72,11 @@ private:
     int newRequestId();
 
     void tryLocal(int reqId);
-    void tryLrclib(int reqId);
+    void tryLrclib(int reqId, bool allowChain = true);
     void tryNetEase(int reqId);
     void chainNext(LyricsBackend justFailed, int reqId);
+
+    [[nodiscard]] bool hasSavedSelection() const;
 
     void fetchLrclibById(const QString& id, int reqId);
     void fetchNetEaseLyricsById(const QString& id, int reqId);
@@ -121,6 +123,7 @@ private:
     QString m_title;
     QString m_album;
     qreal m_duration = 0.0;
+    bool m_lastLrclibQueriedWithoutDuration = false;
 
     int m_currentRequestId = 0;
     QList<QPointer<QNetworkReply>> m_pendingReplies;

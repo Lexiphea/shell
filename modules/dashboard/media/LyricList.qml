@@ -19,7 +19,7 @@ Item {
     readonly property var _: {
         const p = Players.active;
         if (p)
-            Lyrics.setTrack(p.trackArtist, p.trackTitle, p.trackAlbum, p.length);
+            Lyrics.setTrack(p.trackArtist, p.trackTitle, p.trackAlbum, p.lengthSupported ? p.length : 0);
         else
             Lyrics.clearTrack();
     }
