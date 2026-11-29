@@ -25,6 +25,10 @@ qt_add_shaders(caelestia-components "components_shaders"
     FILES
         shaders/roundedmask.frag
         shaders/roundedmask.vert
+        shaders/sparkline.frag
+        shaders/sparkline.vert
+        shaders/visualiserbars.frag
+        shaders/visualiserbars.vert
         shaders/wavyline.frag
         shaders/wavyline.vert
 )
