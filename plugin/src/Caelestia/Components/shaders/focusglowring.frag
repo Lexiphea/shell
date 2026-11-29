@@ -65,17 +65,19 @@ void main() {
 
     vec2 p = origin + qt_TexCoord0 * size;
     vec2 g = floor(p / cell);
+
+    // Skip the 75% of pixels outside the dot inside each cell before evaluating trig/exp shimmer
+    vec2 local = p - g * cell;
+    if (any(greaterThanEqual(local, vec2(dotSize)))) {
+        fragColor = vec4(0.0);
+        return;
+    }
+
     vec2 c = (g + 0.5) * cell;
 
     // Low-discrepancy R2 threshold so dots distribute evenly without banding as the waves ebb and flow
     float tone = shimmer(c, now) * gain;
     float order = fract(dot(g, vec2(0.7548776662, 0.5698402910))) * 0.94 + 0.03;
 
-    if (tone > order) {
-        vec2 local = p - g * cell;
-        bool inDot = all(lessThan(local, vec2(dotSize)));
-        fragColor = inDot ? ink * qt_Opacity : vec4(0.0);
-    } else {
-        fragColor = vec4(0.0);
-    }
+    fragColor = tone > order ? ink * qt_Opacity : vec4(0.0);
 }

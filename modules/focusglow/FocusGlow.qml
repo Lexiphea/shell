@@ -92,7 +92,7 @@ Scope {
     Timer {
         running: scope.globalAddress !== ""
         repeat: true
-        interval: scope.fastPoll ? 33 : 120
+        interval: scope.fastPoll ? 33 : 250
         onTriggered: Hypr.extras.refreshActiveWindow()
     }
 
@@ -303,11 +303,11 @@ Scope {
                 onTriggered: Hypr.extras.refreshActiveWindow()
             }
 
-            // Smooth 60 Hz resting shimmer restricted to the 4 thin strips around the focused window
+            // Smooth 30 Hz resting shimmer restricted to the 4 thin strips around the focused window
             Timer {
                 running: root.gain > 0 && !root.travelling
                 repeat: true
-                interval: 16
+                interval: 33
                 onTriggered: root.time += interval / 1000
             }
 
@@ -321,8 +321,9 @@ Scope {
 
             Component.onCompleted: syncFocus()
 
-            // Keep surfaces mapped across desktop monitors so swapping monitors never stalls creating/destroying
-            // NVIDIA EGL swapchains, while still unmapping on fullscreen monitors to preserve direct scanout
+            // Single Wayland surface per monitor (resting strips + flying particles share one EGL swapchain for
+            // zero-resize switches, 80% fewer surfaces/threads, and atomic single-frame takeoff/landing handoff),
+            // still unmapping on fullscreen monitors to preserve direct scanout
             StyledWindow {
                 screen: root.modelData
                 name: "focusglow"
@@ -335,6 +336,29 @@ Scope {
                 anchors.left: true
                 implicitWidth: root.modelData.width
                 implicitHeight: root.modelData.height
+
+                // Four non-overlapping resting strips with inward `corner` overlap so rounded corners are never clipped
+                Item {
+                    anchors.fill: parent
+                    visible: !root.travelling && root.gain > 0
+
+                    Strip {
+                        glow: root
+                        area: root.clip(root.stripRect.x - root.reach, root.stripRect.y - root.reach, root.stripRect.width + root.reach * 2, root.reach + root.corner)
+                    }
+                    Strip {
+                        glow: root
+                        area: root.clip(root.stripRect.x - root.reach, root.stripRect.y + root.stripRect.height - root.corner, root.stripRect.width + root.reach * 2, root.reach + root.corner)
+                    }
+                    Strip {
+                        glow: root
+                        area: root.clip(root.stripRect.x - root.reach, root.stripRect.y + root.corner, root.reach + root.corner, Math.max(root.stripRect.height - root.corner * 2, 1))
+                    }
+                    Strip {
+                        glow: root
+                        area: root.clip(root.stripRect.x + root.stripRect.width - root.corner, root.stripRect.y + root.corner, root.reach + root.corner, Math.max(root.stripRect.height - root.corner * 2, 1))
+                    }
+                }
 
                 FocusGlowParticles {
                     id: particles
@@ -363,65 +387,31 @@ Scope {
                     onTriggered: particles.advance(frameTime)
                 }
             }
-
-            // Four non-overlapping resting strips with inward `corner` overlap so rounded corners are never clipped
-            Strip {
-                glow: root
-                area: root.clip(root.stripRect.x - root.reach, root.stripRect.y - root.reach, root.stripRect.width + root.reach * 2, root.reach + root.corner)
-            }
-            Strip {
-                glow: root
-                area: root.clip(root.stripRect.x - root.reach, root.stripRect.y + root.stripRect.height - root.corner, root.stripRect.width + root.reach * 2, root.reach + root.corner)
-            }
-            Strip {
-                glow: root
-                area: root.clip(root.stripRect.x - root.reach, root.stripRect.y + root.corner, root.reach + root.corner, Math.max(root.stripRect.height - root.corner * 2, 1))
-            }
-            Strip {
-                glow: root
-                area: root.clip(root.stripRect.x + root.stripRect.width - root.corner, root.stripRect.y + root.corner, root.reach + root.corner, Math.max(root.stripRect.height - root.corner * 2, 1))
-            }
         }
     }
 
-    component Strip: StyledWindow {
+    component Strip: ShaderEffect {
         id: strip
 
         required property var glow
         required property rect area
-        readonly property bool active: !glow.travelling && glow.gain > 0
 
-        screen: glow.modelData
-        name: "focusglow"
-        visible: !glow.monitorFullscreen
-        mask: Region {}
-        WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.exclusionMode: ExclusionMode.Ignore
+        property vector2d origin: Qt.vector2d(area.x, area.y)
+        property vector2d size: Qt.vector2d(width, height)
+        property real time: glow.time
+        property real gain: glow.gain
+        property real cell: glow.cell
+        property real dotSize: glow.dotSize
+        property real corner: glow.corner
+        property real falloff: glow.falloff
+        property vector4d now: Qt.vector4d(glow.stripRect.x, glow.stripRect.y, glow.stripRect.width, glow.stripRect.height)
+        property color ink: glow.ink
 
-        anchors.top: true
-        anchors.left: true
-        // qmllint disable unqualified unresolved-type
-        margins.top: area.y
-        margins.left: area.x
-        // qmllint enable unqualified unresolved-type
-        implicitWidth: area.width
-        implicitHeight: area.height
-
-        ShaderEffect {
-            property vector2d origin: Qt.vector2d(strip.area.x, strip.area.y)
-            property vector2d size: Qt.vector2d(width, height)
-            property real time: strip.active ? strip.glow.time : 0
-            property real gain: strip.active ? strip.glow.gain : 0
-            property real cell: strip.glow.cell
-            property real dotSize: strip.glow.dotSize
-            property real corner: strip.glow.corner
-            property real falloff: strip.glow.falloff
-            property vector4d now: Qt.vector4d(strip.glow.stripRect.x, strip.glow.stripRect.y, strip.glow.stripRect.width, strip.glow.stripRect.height)
-            property color ink: strip.glow.ink
-
-            anchors.fill: parent
-            opacity: strip.glow.dotOpacity
-            fragmentShader: "qrc:/shaders/focusglowring.frag.qsb"
-        }
+        x: area.x
+        y: area.y
+        width: area.width
+        height: area.height
+        opacity: glow.dotOpacity
+        fragmentShader: "qrc:/shaders/focusglowring.frag.qsb"
     }
 }
