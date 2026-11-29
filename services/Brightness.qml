@@ -55,6 +55,8 @@ Singleton {
     onMonitorsChanged: {
         if (Quickshell.screens.some(s => !root.ddcProbed[s.name]))
             ddcTimer.restart();
+        if (!root.appleDisplayPresent && !asdbctlProc.running && Quickshell.screens.some(s => s.model.startsWith("StudioDisplay")))
+            asdbctlProc.running = true;
     }
 
     Variants {
@@ -66,7 +68,9 @@ Singleton {
     }
 
     Process {
-        running: true
+        id: asdbctlProc
+
+        running: Quickshell.screens.some(s => s.model.startsWith("StudioDisplay"))
         command: ["sh", "-c", "asdbctl get"] // To avoid warnings if asdbctl is not installed
         stdout: StdioCollector {
             onStreamFinished: root.appleDisplayPresent = text.trim().length > 0

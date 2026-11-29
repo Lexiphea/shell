@@ -37,7 +37,7 @@ QtObject {
     readonly property bool hasFullscreen: popup && Hypr.hasFullscreen(Hypr.focusedMonitor)
 
     readonly property Timer timer: Timer {
-        running: true
+        running: notif.popup
         interval: notif.expireTimeout > 0 ? notif.expireTimeout : notif.hasFullscreen ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout
         onTriggered: {
             // Always expire if the active workspace has a fullscreen window
