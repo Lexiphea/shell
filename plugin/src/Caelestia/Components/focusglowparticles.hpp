@@ -87,6 +87,7 @@ private:
         float scatterY = 0.0f;
         float scrollSpread = 0.0f;
         float sideBias = 0.0f;
+        float edgeCenter = 0.0f;
         float delay = 0.0f;
         float duration = 0.4f;
         float alpha = 1.0f;
@@ -106,12 +107,12 @@ private:
     void setActive(bool active);
     void setTargetTime(qreal t);
 
-    QColor m_ink = QColor::fromRgb(0xf2, 0xee, 0xe6);
-    qreal m_cell = 3.0;
-    qreal m_dotSize = 2.0;
+    QColor m_ink = QColor::fromRgb(0xe4, 0xe0, 0xd8);
+    qreal m_cell = 2.0;
+    qreal m_dotSize = 1.0;
     qreal m_corner = 4.0;
-    qreal m_falloff = 9.5;
-    qreal m_reach = 40.0;
+    qreal m_falloff = 3.8;
+    qreal m_reach = 15.0;
 
     bool m_active = false;
     qreal m_targetTime = 0.0;

@@ -25,6 +25,25 @@ Scope {
     Component.onCompleted: {
         reloadLayerRules();
         Hyprland.refreshToplevels();
+        Hypr.extras.refreshActiveWindow();
+    }
+
+    // Hyprland's event socket does not emit resize/colresize events, so poll j/activewindow lightly over the local
+    // Unix socket (fast while a resize/drag is happening, relaxed when idle) to keep the border glued to window edges
+    property bool fastPoll: false
+
+    Timer {
+        id: fastPollDecay
+
+        interval: 450
+        onTriggered: scope.fastPoll = false
+    }
+
+    Timer {
+        running: true
+        repeat: true
+        interval: scope.fastPoll ? 33 : 120
+        onTriggered: Hypr.extras.refreshActiveWindow()
     }
 
     Connections {
@@ -44,42 +63,27 @@ Scope {
             required property ShellScreen modelData
 
             readonly property HyprlandMonitor monitor: Hypr.monitorFor(modelData)
-            readonly property var activeIpc: {
-                const direct = Hypr.activeToplevel?.lastIpcObject;
-                if (direct?.at && direct?.size)
-                    return direct;
-                // Fallback on cold startup / special workspace before Quickshell receives its first activewindowv2
-                const ws = monitor ? Hypr.shownWorkspace(monitor) : null;
-                if (!ws)
-                    return null;
-                const list = Hypr.toplevels?.values ?? [];
-                let best = null;
-                for (let i = 0; i < list.length; ++i) {
-                    const obj = list[i]?.lastIpcObject;
-                    if (!obj?.at || !obj?.size || obj.mapped === false)
-                        continue;
-                    if (obj.monitor !== monitor.id)
-                        continue;
-                    if (obj.workspace?.name !== ws.name)
-                        continue;
-                    if (!best || (obj.focusHistoryID ?? 9999) < (best.focusHistoryID ?? 9999))
-                        best = obj;
-                }
-                return best;
-            }
-            readonly property string activeKey: activeIpc?.at && activeIpc?.size && monitor ? `${activeIpc.address}:${activeIpc.monitor}:${activeIpc.fullscreen}:${activeIpc.at[0]},${activeIpc.at[1]},${activeIpc.size[0]},${activeIpc.size[1]}` : ""
-            readonly property color ink: "#f2eee6"
-            readonly property real cell: 3.0
-            readonly property real dotSize: 2.0
+            readonly property var activeWin: Hypr.extras.activeWindow
+            readonly property string activeKey: activeWin?.address && monitor ? `${activeWin.address}:${activeWin.monitor}:${activeWin.fullscreen}:${activeWin.x},${activeWin.y},${activeWin.width},${activeWin.height}` : ""
+            readonly property color ink: "#eeeae2"
+            readonly property real dotOpacity: 0.95
+            readonly property real cell: 2.0
+            readonly property real dotSize: 1.0
             readonly property real corner: 4.0
-            readonly property real falloff: 9.5
-            readonly property int reach: 40
+            readonly property real falloff: 3.8
+            readonly property int reach: 15
 
             property string shown: ""
             property rect nowRect: Qt.rect(0, 0, 0, 0)
             property real gain: 0
             property real time: 0
             readonly property bool travelling: particles.active
+
+            function rectForWin(w: var): rect {
+                if (!w?.address || !monitor)
+                    return Qt.rect(0, 0, 0, 0);
+                return Qt.rect(w.x - monitor.x, w.y - monitor.y, w.width, w.height);
+            }
 
             function rectForIpc(ipc: var): rect {
                 if (!ipc?.at || !ipc?.size || !monitor)
@@ -118,20 +122,21 @@ Scope {
             function fade(to: real): void {
                 gainAnim.stop();
                 gainAnim.to = to;
-                gainAnim.duration = 220;
+                gainAnim.duration = 200;
                 gainAnim.restart();
             }
 
             function scheduleSync(): void {
                 Hyprland.refreshToplevels();
+                Hypr.extras.refreshActiveWindow();
                 syncTimer.restart();
             }
 
             function syncFocus(): void {
-                const ipc = activeIpc;
-                const focused = !!ipc?.at && !!ipc?.size && ipc.mapped !== false && ipc.monitor === monitor?.id && !ipc.fullscreen;
-                const address = focused ? (ipc.address ?? "") : "";
-                const target = focused ? rectForIpc(ipc) : Qt.rect(0, 0, 0, 0);
+                const w = activeWin;
+                const focused = !!w?.address && w.mapped !== false && w.monitor === monitor?.id && !w.fullscreen;
+                const address = focused ? w.address : "";
+                const target = focused ? rectForWin(w) : Qt.rect(0, 0, 0, 0);
 
                 // If scrolling layout IPC hasn't finished pulling an off-screen window onto the monitor yet, retry briefly
                 if (focused && !isOnScreen(target)) {
@@ -159,7 +164,7 @@ Scope {
                     // Check where the previously focused window moved to after Hyprland's scrolling layout shifted
                     const prevIpc = findToplevelIpc(shown);
                     let scrollDelta = Qt.point(0, 0);
-                    if (prevIpc && prevIpc.monitor === monitor?.id && prevIpc.workspace?.id === ipc.workspace?.id) {
+                    if (prevIpc && prevIpc.monitor === monitor?.id && prevIpc.workspace?.name === w.workspace) {
                         const prevNow = rectForIpc(prevIpc);
                         scrollDelta = Qt.point(prevNow.x - nowRect.x, prevNow.y - nowRect.y);
                     }
@@ -169,24 +174,30 @@ Scope {
                     shown = address;
                     gainAnim.stop();
                     gain = 1;
-                    particles.startTransition(fromRect, target, root.time, scrollDelta, 0.54);
+                    particles.startTransition(fromRect, target, root.time, scrollDelta, 0.44);
                     return;
                 }
 
-                // Same window moved or resized (e.g. column resize, swapcol, sibling closed -> expand, drag)
+                // Same window resized or dragged: keep border tightly glued to the live window geometry
                 const delta = rectDelta(nowRect, target);
-                if (delta > 24) {
-                    const fromRect = nowRect;
-                    nowRect = target;
-                    gainAnim.stop();
-                    gain = 1;
-                    particles.startTransition(fromRect, target, root.time, Qt.point(0, 0), 0.36);
-                } else if (delta > 0.5) {
+                if (delta > 0.5) {
+                    scope.fastPoll = true;
+                    fastPollDecay.restart();
+                    if (particles.active)
+                        particles.clear();
                     nowRect = target;
                 }
             }
 
-            onActiveKeyChanged: syncTimer.restart()
+            onActiveKeyChanged: {
+                // Fast-path immediate tracking for live resizes/drags on the same window; slight coalesce on focus change
+                if (activeWin?.address && activeWin.address === shown) {
+                    syncFocus();
+                } else {
+                    Hyprland.refreshToplevels();
+                    syncTimer.restart();
+                }
+            }
             onMonitorChanged: syncTimer.restart()
 
             Connections {
@@ -264,6 +275,7 @@ Scope {
                     id: particles
 
                     anchors.fill: parent
+                    opacity: root.dotOpacity
                     ink: root.ink
                     cell: root.cell
                     dotSize: root.dotSize
@@ -339,6 +351,7 @@ Scope {
             property color ink: strip.glow.ink
 
             anchors.fill: parent
+            opacity: strip.glow.dotOpacity
             fragmentShader: "qrc:/shaders/focusglowring.frag.qsb"
         }
     }

@@ -40,21 +40,21 @@ float along(vec2 p, vec2 extent) {
     return 2.0 * (extent.x + extent.y) - c.y;
 }
 
-// Flowing, breathing light waves around the window edge; matched identically on the CPU for seamless particle handoff
+// Flowing, tight dithered shimmer around the window edge; stays strictly inside the gap without encroaching on neighbors
 float shimmer(vec2 c, vec4 rect) {
     if (rect.z <= 0.0 || rect.w <= 0.0)
         return 0.0;
     float d = outside(c - rect.xy - rect.zw * 0.5, rect.zw * 0.5, corner);
-    if (d < 0.0)
+    if (d < 0.0 || d > 14.5)
         return 0.0;
     float s = along(c - rect.xy, rect.zw);
-    float w1 = sin(s * 0.011 - time * 2.6);
-    float w2 = sin(s * 0.029 + time * 1.7);
-    float w3 = sin(s * 0.067 - time * 3.4);
-    float crest = clamp(0.46 + 0.30 * w1 + 0.20 * w2 + 0.11 * w3, 0.0, 1.0);
-    float f = falloff * (0.68 + 0.65 * crest);
-    float ripple = 0.88 + 0.12 * sin(d * 0.35 - time * 4.2 + s * 0.015);
-    return (0.14 + 0.90 * crest) * ripple * exp(-d / f);
+    float w1 = sin(s * 0.015 - time * 2.3);
+    float w2 = sin(s * 0.041 + time * 1.5);
+    float w3 = sin(s * 0.089 - time * 3.1);
+    float crest = clamp(0.45 + 0.30 * w1 + 0.20 * w2 + 0.10 * w3, 0.0, 1.0);
+    float f = falloff * (0.72 + 0.52 * crest);
+    float edgeTaper = smoothstep(14.5, 9.5, d);
+    return (0.16 + 0.84 * crest) * exp(-d / f) * edgeTaper;
 }
 
 void main() {
@@ -74,7 +74,7 @@ void main() {
     if (tone > order) {
         vec2 local = p - g * cell;
         bool inDot = all(lessThan(local, vec2(dotSize)));
-        fragColor = inDot ? vec4(ink.rgb * ink.a, ink.a) * qt_Opacity : vec4(0.0);
+        fragColor = inDot ? ink * qt_Opacity : vec4(0.0);
     } else {
         fragColor = vec4(0.0);
     }

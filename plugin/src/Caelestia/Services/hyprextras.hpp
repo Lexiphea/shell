@@ -16,6 +16,7 @@ class HyprExtras : public QObject {
     Q_MOC_INCLUDE("hyprdevices.hpp")
 
     Q_PROPERTY(QVariantHash options READ options NOTIFY optionsChanged)
+    Q_PROPERTY(QVariantMap activeWindow READ activeWindow NOTIFY activeWindowChanged)
     Q_PROPERTY(caelestia::shell::services::hypr::HyprDevices* devices READ devices CONSTANT)
     Q_PROPERTY(bool usingLua MEMBER m_usingLua NOTIFY usingLuaChanged)
 
@@ -23,6 +24,7 @@ public:
     explicit HyprExtras(QObject* parent = nullptr);
 
     [[nodiscard]] QVariantHash options() const;
+    [[nodiscard]] QVariantMap activeWindow() const;
     [[nodiscard]] HyprDevices* devices() const;
 
     Q_INVOKABLE void message(const QString& message);
@@ -31,9 +33,11 @@ public:
 
     Q_INVOKABLE void refreshOptions();
     Q_INVOKABLE void refreshDevices();
+    Q_INVOKABLE void refreshActiveWindow();
 
 signals:
     void optionsChanged();
+    void activeWindowChanged();
     void usingLuaChanged();
 
 private:
@@ -45,10 +49,12 @@ private:
     bool m_usingLua = false;
 
     QVariantHash m_options;
+    QVariantMap m_activeWindow;
     HyprDevices* const m_devices;
 
     SocketPtr m_optionsRefresh;
     SocketPtr m_devicesRefresh;
+    SocketPtr m_activeWindowRefresh;
 
     void socketError(QLocalSocket::LocalSocketError error) const;
     void socketStateChanged(QLocalSocket::LocalSocketState state);

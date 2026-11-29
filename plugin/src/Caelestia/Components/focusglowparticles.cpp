@@ -140,6 +140,11 @@ inline double alongPerimeter(double px, double py, double w, double h) {
     return 2.0 * (w + h) - cy;
 }
 
+inline double smoothstep(double edge0, double edge1, double x) {
+    const double t = std::clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
 // Identical shimmer formula to focusglowring.frag so takeoff and landing match pixel-for-pixel
 inline double evalShimmer(double cx, double cy, const QRectF& rect, double time, double baseFalloff, double corner) {
     const double w = rect.width();
@@ -149,16 +154,16 @@ inline double evalShimmer(double cx, double cy, const QRectF& rect, double time,
     const double hw = w * 0.5;
     const double hh = h * 0.5;
     const double d = outsideSdf(cx - (rect.x() + hw), cy - (rect.y() + hh), hw, hh, corner);
-    if (d < 0.0)
+    if (d < 0.0 || d > 14.5)
         return 0.0;
     const double s = alongPerimeter(cx - rect.x(), cy - rect.y(), w, h);
-    const double w1 = std::sin(s * 0.011 - time * 2.6);
-    const double w2 = std::sin(s * 0.029 + time * 1.7);
-    const double w3 = std::sin(s * 0.067 - time * 3.4);
-    const double crest = std::clamp(0.46 + 0.30 * w1 + 0.20 * w2 + 0.11 * w3, 0.0, 1.0);
-    const double f = baseFalloff * (0.68 + 0.65 * crest);
-    const double ripple = 0.88 + 0.12 * std::sin(d * 0.35 - time * 4.2 + s * 0.015);
-    return (0.14 + 0.90 * crest) * ripple * std::exp(-d / f);
+    const double w1 = std::sin(s * 0.015 - time * 2.3);
+    const double w2 = std::sin(s * 0.041 + time * 1.5);
+    const double w3 = std::sin(s * 0.089 - time * 3.1);
+    const double crest = std::clamp(0.45 + 0.30 * w1 + 0.20 * w2 + 0.10 * w3, 0.0, 1.0);
+    const double f = baseFalloff * (0.72 + 0.52 * crest);
+    const double edgeTaper = smoothstep(14.5, 9.5, d);
+    return (0.16 + 0.84 * crest) * std::exp(-d / f) * edgeTaper;
 }
 
 // Broad, silky divergence-free 2D curl vector (long spatial wavelength so particles flow in sweeping curves, not squiggles)
@@ -311,6 +316,7 @@ void FocusGlowParticles::startTransition(
         float vy;
         float mappedU;
         float sideBias;
+        float edgeCenter;
         bool fadingIn;
     };
 
@@ -326,7 +332,7 @@ void FocusGlowParticles::startTransition(
             const double py = static_cast<double>(p.y);
             const double s = alongPerimeter(px - toRect.x(), py - toRect.y(), toRect.width(), toRect.height());
             const float ny = static_cast<float>(std::clamp((py - toRect.y()) / toRect.height(), 0.0, 1.0));
-            sources.push_back(SourceEntry{ p.x, p.y, p.carryVx, p.carryVy, static_cast<float>(s / toPerim), ny - 0.5f, false });
+            sources.push_back(SourceEntry{ p.x, p.y, p.carryVx, p.carryVy, static_cast<float>(s / toPerim), ny - 0.5f, p.edgeCenter, false });
         }
     } else if (hasFrom) {
         const auto fromDots = sampleRingCells(fromRect, static_cast<double>(currentTime));
@@ -335,7 +341,10 @@ void FocusGlowParticles::startTransition(
             const double dnx = static_cast<double>(apartX ? (1.0f - d.nx) : d.nx);
             const double dny = static_cast<double>(apartY ? (1.0f - d.ny) : d.ny);
             const double mappedS = alongPerimeter(dnx * toRect.width(), dny * toRect.height(), toRect.width(), toRect.height());
-            sources.push_back(SourceEntry{ d.x, d.y, 0.0f, 0.0f, static_cast<float>(mappedS / toPerim), d.ny - 0.5f, false });
+            const float edgeMidX = 1.0f - std::abs(2.0f * d.nx - 1.0f);
+            const float edgeMidY = 1.0f - std::abs(2.0f * d.ny - 1.0f);
+            const float ec = std::max(edgeMidX, edgeMidY);
+            sources.push_back(SourceEntry{ d.x, d.y, 0.0f, 0.0f, static_cast<float>(mappedS / toPerim), d.ny - 0.5f, ec, false });
         }
     }
 
@@ -349,11 +358,11 @@ void FocusGlowParticles::startTransition(
     });
 
     // Scroll impulse: when Hyprland's scrolling layout slides the old window out of the same slot, give the flock
-    // a visible sweeping arc in the scroll direction before curling onto the new window
+    // a clean, cohesive sweeping arc in the scroll direction before curling onto the new window
     const double rawScrollMag = std::hypot(scrollDelta.x(), scrollDelta.y());
-    const double maxKick = std::max(width(), 1200.0) * 0.42;
+    const double maxKick = std::max(width(), 1200.0) * 0.26;
     if (rawScrollMag > 16.0) {
-        const double kickScale = std::min(rawScrollMag * 0.48, maxKick) / rawScrollMag;
+        const double kickScale = std::min(rawScrollMag * 0.32, maxKick) / rawScrollMag;
         m_scrollKickX = static_cast<float>(scrollDelta.x() * kickScale);
         m_scrollKickY = static_cast<float>(scrollDelta.y() * kickScale);
         m_scrollMag = static_cast<float>(std::hypot(m_scrollKickX, m_scrollKickY));
@@ -397,6 +406,7 @@ void FocusGlowParticles::startTransition(
         p.scatterY = std::sin(angle) * rad;
         p.scrollSpread = hash01(i, 3);
         p.sideBias = src.sideBias;
+        p.edgeCenter = src.edgeCenter;
         p.fadingIn = (nTarget > nSource && (i % std::max(1, nTarget / std::max(1, nTarget - nSource))) == 0);
         p.alpha = p.fadingIn ? 0.0f : 1.0f;
 
@@ -435,6 +445,7 @@ void FocusGlowParticles::startTransition(
             p.scatterY = std::sin(angle);
             p.scrollSpread = hash01(i + 4096, 3);
             p.sideBias = src.sideBias;
+            p.edgeCenter = src.edgeCenter;
             p.fadingOut = true;
             p.alpha = 1.0f;
             next.push_back(p);
@@ -468,7 +479,6 @@ void FocusGlowParticles::startTransition(
 
         double waveNorm = 0.0;
         if (scrollWave && maxDistToTarget < 120.0) {
-            // Wave peels along the scroll direction (trailing edge lifts first, leading edge curls in last)
             const double proj =
                 static_cast<double>(p.startX) * static_cast<double>(scrollDirX) +
                 static_cast<double>(p.startY) * static_cast<double>(scrollDirY);
@@ -477,12 +487,15 @@ void FocusGlowParticles::startTransition(
             waveNorm = std::clamp(dNear / maxDistToTarget, 0.0, 1.0);
         }
 
-        const double delay = dur * (0.20 * waveNorm + 0.14 * jitter);
+        // Gentle parabolic bow along the far edge so vertical/horizontal sweeps arc gracefully like the video
+        const double centerBow = (waveNorm > 0.55) ? static_cast<double>(p.edgeCenter) : 0.0;
+        // Tight launch jitter so the moving border stays a cohesive flowing wave instead of dispersing like snow
+        const double delay = dur * (0.28 * waveNorm + 0.07 * centerBow + 0.03 * jitter);
         const double distFrac = std::clamp(tr / maxTravel, 0.0, 1.0);
-        const double durJitter = 0.84 + 0.32 * static_cast<double>(hash01(i, 5));
+        const double durJitter = 0.96 + 0.08 * static_cast<double>(hash01(i, 5));
         const double minFlight = dur * (scrollWave ? 0.56 : 0.34);
         const double maxFlight = std::max(dur - delay, 0.14);
-        const double baseFlight = minFlight + (maxFlight - minFlight) * (0.35 + 0.65 * distFrac);
+        const double baseFlight = minFlight + (maxFlight - minFlight) * (0.30 + 0.70 * distFrac);
         const double flight = std::clamp(baseFlight * durJitter, 0.14, maxFlight);
 
         p.delay = static_cast<float>(delay);
@@ -529,9 +542,9 @@ void FocusGlowParticles::advance(qreal dt) {
         float x = p.startX + dx * static_cast<float>(ease);
         float y = p.startY + dy * static_cast<float>(ease);
 
-        // Preserve mid-flight momentum seamlessly if redirected
+        // Preserve gentle mid-flight momentum if redirected, without flinging dots out into snow
         if (p.carryVx != 0.0f || p.carryVy != 0.0f) {
-            const float mEnv = static_cast<float>(u * (1.0 - u) * (1.0 - u) * 0.22);
+            const float mEnv = static_cast<float>(u * (1.0 - u) * (1.0 - u) * 0.08);
             x += p.carryVx * mEnv;
             y += p.carryVy * mEnv;
         }
@@ -539,24 +552,23 @@ void FocusGlowParticles::advance(qreal dt) {
         // Scroll-ride sweeping arc when Hyprland's scrolling layout shifted the previous window
         if (m_scrollMag > 1.0f) {
             const float sEnv = static_cast<float>(std::sin(kPi * std::pow(u, 0.72)));
-            const float reach = 0.62f + 0.65f * p.scrollSpread;
+            const float reach = 0.85f + 0.25f * p.scrollSpread;
             x += m_scrollKickX * sEnv * reach;
             y += m_scrollKickY * sEnv * reach;
-            // Gently draw top/bottom edges inward toward the sweep center so the entire ring visibly billows across
-            const float pinch = -p.sideBias * m_scrollMag * 0.42f * static_cast<float>(std::sin(kPi * u));
+            const float pinch = -p.sideBias * m_scrollMag * 0.26f * static_cast<float>(std::sin(kPi * u));
             x += perpX * pinch;
             y += perpY * pinch;
         }
 
-        // Broad coherent curl arc + airy stardust cloud mid-flight that tightens cleanly on arrival
+        // Subtle cohesive curl curve + tight stippled feathering so the moving edge stays readable like the video
         const float env = static_cast<float>(std::sin(kPi * u) * (1.0 - 0.18 * u));
         if (env > 0.0001f) {
             float curlX = 0.0f;
             float curlY = 0.0f;
             evalCurl(static_cast<double>(x), static_cast<double>(y), m_elapsed, m_flowSeed, curlX, curlY);
 
-            const float curlAmp = std::clamp(travel * 0.11f + m_scrollMag * 0.09f, 8.0f, 76.0f);
-            const float scatterAmp = std::clamp(travel * 0.075f + m_scrollMag * 0.09f, 6.0f, 64.0f);
+            const float curlAmp = std::clamp(travel * 0.042f + m_scrollMag * 0.04f, 4.0f, 34.0f);
+            const float scatterAmp = std::clamp(travel * 0.016f + m_scrollMag * 0.02f, 2.0f, 15.0f);
             x += (curlX * curlAmp + p.scatterX * scatterAmp) * env;
             y += (curlY * curlAmp + p.scatterY * scatterAmp) * env;
         }
