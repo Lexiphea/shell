@@ -64,7 +64,7 @@ Scope {
 
             readonly property HyprlandMonitor monitor: Hypr.monitorFor(modelData)
             readonly property var activeWin: Hypr.extras.activeWindow
-            readonly property string activeKey: activeWin?.address && monitor ? `${activeWin.address}:${activeWin.monitor}:${activeWin.fullscreen}:${activeWin.x},${activeWin.y},${activeWin.width},${activeWin.height}` : ""
+            readonly property string activeKey: activeWin?.address && monitor ? `${monitor.id}:${monitor.x},${monitor.y}:${activeWin.address}:${activeWin.monitor}:${activeWin.fullscreen}:${activeWin.x},${activeWin.y},${activeWin.width},${activeWin.height}` : ""
             readonly property color ink: "#eeeae2"
             readonly property real dotOpacity: 0.95
             readonly property real cell: 2.0
@@ -75,6 +75,9 @@ Scope {
 
             property string shown: ""
             property rect nowRect: Qt.rect(0, 0, 0, 0)
+            // Resting strips stay pinned to stripRect and only move to nowRect once particles finish landing,
+            // preventing the strips from flashing onto the new window before the flight starts
+            property rect stripRect: Qt.rect(0, 0, 0, 0)
             property string pendingScrollAddr: ""
             property rect pendingScrollFrom: Qt.rect(0, 0, 0, 0)
             property rect pendingScrollTo: Qt.rect(0, 0, 0, 0)
@@ -155,6 +158,7 @@ Scope {
                     scrollTimer.stop();
                     particles.clear();
                     nowRect = target;
+                    stripRect = target;
                     shown = address;
                     fade(1);
                     return;
@@ -181,7 +185,7 @@ Scope {
                     }
 
                     scrollTimer.stop();
-                    particles.startTransition(fromRect, target, root.time, Qt.point(0, 0), 0.26);
+                    particles.startTransition(fromRect, target, root.time, Qt.point(0, 0), 0.34);
                     return;
                 }
 
@@ -193,6 +197,8 @@ Scope {
                     if (particles.active && delta > 8)
                         particles.clear();
                     nowRect = target;
+                    if (!particles.active)
+                        stripRect = target;
                 }
             }
 
@@ -210,7 +216,7 @@ Scope {
                         const prevNow = root.rectForIpc(prevIpc);
                         scrollDelta = Qt.point(prevNow.x - root.pendingScrollFrom.x, prevNow.y - root.pendingScrollFrom.y);
                     }
-                    particles.startTransition(root.pendingScrollFrom, root.pendingScrollTo, root.time, scrollDelta, 0.28);
+                    particles.startTransition(root.pendingScrollFrom, root.pendingScrollTo, root.time, scrollDelta, 0.36);
                 }
             }
 
@@ -266,7 +272,8 @@ Scope {
                     reach: root.reach
 
                     onFinished: {
-                        // Resume resting shimmer at the exact targetTime the particles landed on
+                        // Move resting strips to the destination and resume at the exact pixel-matched targetTime
+                        root.stripRect = root.nowRect;
                         root.time = particles.targetTime;
                     }
                 }
@@ -280,19 +287,19 @@ Scope {
             // Four non-overlapping resting strips with inward `corner` overlap so rounded corners are never clipped
             Strip {
                 glow: root
-                area: root.clip(root.nowRect.x - root.reach, root.nowRect.y - root.reach, root.nowRect.width + root.reach * 2, root.reach + root.corner)
+                area: root.clip(root.stripRect.x - root.reach, root.stripRect.y - root.reach, root.stripRect.width + root.reach * 2, root.reach + root.corner)
             }
             Strip {
                 glow: root
-                area: root.clip(root.nowRect.x - root.reach, root.nowRect.y + root.nowRect.height - root.corner, root.nowRect.width + root.reach * 2, root.reach + root.corner)
+                area: root.clip(root.stripRect.x - root.reach, root.stripRect.y + root.stripRect.height - root.corner, root.stripRect.width + root.reach * 2, root.reach + root.corner)
             }
             Strip {
                 glow: root
-                area: root.clip(root.nowRect.x - root.reach, root.nowRect.y + root.corner, root.reach + root.corner, Math.max(root.nowRect.height - root.corner * 2, 1))
+                area: root.clip(root.stripRect.x - root.reach, root.stripRect.y + root.corner, root.reach + root.corner, Math.max(root.stripRect.height - root.corner * 2, 1))
             }
             Strip {
                 glow: root
-                area: root.clip(root.nowRect.x + root.nowRect.width - root.corner, root.nowRect.y + root.corner, root.reach + root.corner, Math.max(root.nowRect.height - root.corner * 2, 1))
+                area: root.clip(root.stripRect.x + root.stripRect.width - root.corner, root.stripRect.y + root.corner, root.reach + root.corner, Math.max(root.stripRect.height - root.corner * 2, 1))
             }
         }
     }
@@ -329,7 +336,7 @@ Scope {
             property real dotSize: strip.glow.dotSize
             property real corner: strip.glow.corner
             property real falloff: strip.glow.falloff
-            property vector4d now: Qt.vector4d(strip.glow.nowRect.x, strip.glow.nowRect.y, strip.glow.nowRect.width, strip.glow.nowRect.height)
+            property vector4d now: Qt.vector4d(strip.glow.stripRect.x, strip.glow.stripRect.y, strip.glow.stripRect.width, strip.glow.stripRect.height)
             property color ink: strip.glow.ink
 
             anchors.fill: parent

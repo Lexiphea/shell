@@ -85,11 +85,13 @@ private:
         float carryVy = 0.0f;
         float scatterX = 0.0f;
         float scatterY = 0.0f;
+        float arcX = 0.0f;
+        float arcY = 0.0f;
         float scrollSpread = 0.0f;
         float sideBias = 0.0f;
         float edgeCenter = 0.0f;
         float delay = 0.0f;
-        float duration = 0.4f;
+        float duration = 0.3f;
         float alpha = 1.0f;
         bool fadingIn = false;
         bool fadingOut = false;
@@ -115,6 +117,7 @@ private:
     qreal m_reach = 15.0;
 
     bool m_active = false;
+    bool m_firstTick = false;
     qreal m_targetTime = 0.0;
     double m_elapsed = 0.0;
     double m_maxEnd = 0.0;
