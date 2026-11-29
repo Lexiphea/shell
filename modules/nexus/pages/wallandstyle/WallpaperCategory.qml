@@ -14,6 +14,8 @@ PageBase {
 
     title: category.slice(0, 1).toUpperCase() + category.slice(1)
 
+    Component.onCompleted: Wallpapers.ensureLoaded()
+
     GridLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top

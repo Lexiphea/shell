@@ -45,10 +45,20 @@ PathView {
         return visible;
     }
 
+    property bool _videoPreloaded: false
+
     function preview(): void {
         const path = (currentItem as WallpaperItem)?.modelData.path;
         if (path && !(Wallpapers.showPreview && Wallpapers.previewPath === path))
             Wallpapers.preview(path);
+    }
+
+    function preloadVideoIfNeeded(): void {
+        // Previewing a video wallpaper loads the media backend, which would otherwise freeze the UI on the first one
+        if (!_videoPreloaded && Wallpapers.list.some(w => Images.isVideo(w.path))) {
+            _videoPreloaded = true;
+            Wallpapers.video.preload();
+        }
     }
 
     model: ScriptModel {
@@ -61,14 +71,14 @@ PathView {
             // Only preview once typing pauses, not each search's first match straight away
             previewTimer.restart();
             root.currentIndex = search ? 0 : values.findIndex(w => w.path === Wallpapers.actualCurrent);
+            root.preloadVideoIfNeeded();
         }
     }
 
     Component.onCompleted: {
+        Wallpapers.ensureLoaded();
         currentIndex = Wallpapers.list.findIndex(w => w.path === Wallpapers.actualCurrent);
-        // Previewing a video wallpaper loads the media backend, which would otherwise freeze the UI on the first one
-        if (Wallpapers.list.some(w => Images.isVideo(w.path)))
-            Wallpapers.video.preload();
+        preloadVideoIfNeeded();
     }
     Component.onDestruction: Wallpapers.stopPreview()
 

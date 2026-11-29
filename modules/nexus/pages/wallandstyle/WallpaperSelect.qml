@@ -20,6 +20,8 @@ PageBase {
     title: Tr.tr("Wallpapers")
     isSubPage: true
 
+    Component.onCompleted: Wallpapers.ensureLoaded()
+
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top

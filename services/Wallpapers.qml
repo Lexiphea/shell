@@ -24,9 +24,14 @@ Singleton {
     property string actualCurrent
     property bool previewColourLock
     property bool pendingPreviewClear
+    property bool _scanRequested: false
     // Decodes a video wallpaper once for every screen showing it
     readonly property SharedVideo video: SharedVideo {
         source: Images.isVideo(root.current) ? Qt.resolvedUrl(root.current) : ""
+    }
+
+    function ensureLoaded(): void {
+        _scanRequested = true;
     }
 
     function getCategoryFor(w: FileSystemEntry): string {
@@ -37,6 +42,7 @@ Singleton {
     }
 
     function query(search: string): var {
+        ensureLoaded();
         return Fuzzy.search(list, search, "relativePath");
     }
 
@@ -83,6 +89,10 @@ Singleton {
         }
 
         function list(): string {
+            if (!root._scanRequested) {
+                root._scanRequested = true;
+                wallpapers.loadSync();
+            }
             return root.list.map(w => w.path).join("\n");
         }
 
@@ -108,7 +118,7 @@ Singleton {
         id: wallpapers
 
         recursive: true
-        path: Paths.wallsdir
+        path: root._scanRequested ? Paths.wallsdir : ""
         filter: FileSystemModel.Images | FileSystemModel.Videos
     }
 
