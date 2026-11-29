@@ -209,19 +209,11 @@ QVector<FocusGlowParticles::SampledDot> FocusGlowParticles::sampleRingCells(cons
     const double falloff = std::max(m_falloff, 1.0);
     const double perim = std::max(2.0 * (rect.width() + rect.height()), 1.0);
 
-    const double maxW = width() > 0.0 ? width() : 4096.0;
-    const double maxH = height() > 0.0 ? height() : 4096.0;
-
-    const int minGx = std::max(0, static_cast<int>(std::floor((rect.left() - reach) / cell)));
-    const int maxGx = std::min(
-        static_cast<int>(std::ceil(maxW / cell)) - 1,
-        static_cast<int>(std::floor((rect.right() + reach) / cell))
-    );
-    const int minGy = std::max(0, static_cast<int>(std::floor((rect.top() - reach) / cell)));
-    const int maxGy = std::min(
-        static_cast<int>(std::ceil(maxH / cell)) - 1,
-        static_cast<int>(std::floor((rect.bottom() + reach) / cell))
-    );
+    // Do not clamp to this monitor's bounds so cross-monitor flights can sample source/target rings on the adjacent monitor
+    const int minGx = static_cast<int>(std::floor((rect.left() - reach) / cell));
+    const int maxGx = static_cast<int>(std::floor((rect.right() + reach) / cell));
+    const int minGy = static_cast<int>(std::floor((rect.top() - reach) / cell));
+    const int maxGy = static_cast<int>(std::floor((rect.bottom() + reach) / cell));
 
     if (minGx > maxGx || minGy > maxGy)
         return dots;
@@ -657,18 +649,26 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
         return node;
     }
 
+    const float sz = static_cast<float>(m_dotSize);
+    const float viewW = static_cast<float>(width());
+    const float viewH = static_cast<float>(height());
+
     int visibleCount = 0;
     for (const auto& p : std::as_const(m_particles)) {
-        if (p.alpha > 0.01f)
-            ++visibleCount;
+        if (p.alpha <= 0.01f)
+            continue;
+        if (viewW > 0.0f && viewH > 0.0f && (p.x + sz < 0.0f || p.y + sz < 0.0f || p.x > viewW || p.y > viewH))
+            continue;
+        ++visibleCount;
     }
 
     geom->allocate(visibleCount * 6);
     auto* v = static_cast<DotVertex*>(geom->vertexData());
-    const float sz = static_cast<float>(m_dotSize);
 
     for (const auto& p : std::as_const(m_particles)) {
         if (p.alpha <= 0.01f)
+            continue;
+        if (viewW > 0.0f && viewH > 0.0f && (p.x + sz < 0.0f || p.y + sz < 0.0f || p.x > viewW || p.y > viewH))
             continue;
         // Snap to integer pixels so flying dots stay razor-sharp like the resting dither grid
         const float x0 = std::floor(p.x);

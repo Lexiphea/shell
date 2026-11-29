@@ -28,6 +28,40 @@ Scope {
         Hypr.extras.refreshActiveWindow();
     }
 
+    // Track global active window geometry across all monitors so dots can fly seamlessly across bezels
+    property string globalAddress: ""
+    property rect globalRect: Qt.rect(0, 0, 0, 0)
+    property int globalMonitor: -1
+    property string prevGlobalAddress: ""
+    property rect prevGlobalRect: Qt.rect(0, 0, 0, 0)
+    property int globalGen: 0
+
+    readonly property var activeWin: Hypr.extras.activeWindow
+    readonly property string globalKey: activeWin?.address ? `${activeWin.address}:${activeWin.monitor}:${activeWin.fullscreen}:${activeWin.x},${activeWin.y},${activeWin.width},${activeWin.height}` : ""
+
+    onGlobalKeyChanged: {
+        const w = activeWin;
+        const ok = !!w?.address && w.mapped !== false && !w.fullscreen;
+        if (!ok) {
+            prevGlobalAddress = "";
+            prevGlobalRect = Qt.rect(0, 0, 0, 0);
+            globalAddress = "";
+            globalRect = Qt.rect(0, 0, 0, 0);
+            globalMonitor = -1;
+            globalGen++;
+            return;
+        }
+        const nextRect = Qt.rect(w.x, w.y, w.width, w.height);
+        if (w.address !== globalAddress) {
+            prevGlobalAddress = globalAddress;
+            prevGlobalRect = Qt.rect(globalRect.x, globalRect.y, globalRect.width, globalRect.height);
+            globalAddress = w.address;
+            globalMonitor = w.monitor;
+        }
+        globalRect = nextRect;
+        globalGen++;
+    }
+
     // Hyprland's event socket does not emit resize/colresize events, so poll j/activewindow lightly over the local
     // Unix socket (fast while a resize/drag is happening, relaxed when idle) to keep the border glued to window edges
     property bool fastPoll: false
@@ -64,7 +98,9 @@ Scope {
 
             readonly property HyprlandMonitor monitor: Hypr.monitorFor(modelData)
             readonly property var activeWin: Hypr.extras.activeWindow
-            readonly property string activeKey: activeWin?.address && monitor ? `${monitor.id}:${monitor.x},${monitor.y}:${activeWin.address}:${activeWin.monitor}:${activeWin.fullscreen}:${activeWin.x},${activeWin.y},${activeWin.width},${activeWin.height}` : ""
+            readonly property bool monitorFullscreen: !!activeWin?.fullscreen && activeWin.monitor === monitor?.id
+            // Driven by scope.globalGen so global/prevGlobalRect are always updated before per-monitor syncFocus() runs
+            readonly property string activeKey: `${scope.globalGen}:${monitor?.id ?? -1}:${monitor?.x ?? 0},${monitor?.y ?? 0}`
             readonly property color ink: "#eeeae2"
             readonly property real dotOpacity: 0.95
             readonly property real cell: 2.0
@@ -137,6 +173,12 @@ Scope {
                 gainAnim.restart();
             }
 
+            function rectFromGlobal(r: rect): rect {
+                if (!monitor || r.width <= 0 || r.height <= 0)
+                    return Qt.rect(0, 0, 0, 0);
+                return Qt.rect(r.x - monitor.x, r.y - monitor.y, r.width, r.height);
+            }
+
             function syncFocus(): void {
                 const w = activeWin;
                 const focused = !!w?.address && w.mapped !== false && w.monitor === monitor?.id && !w.fullscreen;
@@ -152,6 +194,16 @@ Scope {
 
                 if (!address) {
                     scrollTimer.stop();
+                    // If focus moved to a non-fullscreen window on ANOTHER monitor, fly dots off our bezel toward it
+                    if (shown && nowRect.width > 0 && nowRect.height > 0 && scope.globalAddress && scope.globalMonitor !== monitor?.id && scope.globalRect.width > 0) {
+                        const fromRect = copyRect(nowRect);
+                        const toOther = rectFromGlobal(scope.globalRect);
+                        shown = "";
+                        gainAnim.stop();
+                        gain = 0;
+                        particles.startTransition(fromRect, toOther, root.time, Qt.point(0, 0), 0.34);
+                        return;
+                    }
                     particles.clear();
                     shown = "";
                     fade(0);
@@ -160,10 +212,19 @@ Scope {
 
                 if (!shown || nowRect.width <= 0 || nowRect.height <= 0) {
                     scrollTimer.stop();
-                    particles.clear();
-                    nowRect = copyRect(target);
-                    stripRect = copyRect(target);
+                    const toRect = copyRect(target);
+                    nowRect = copyRect(toRect);
                     shown = address;
+                    // If focus arrived from a window on ANOTHER monitor, fly dots in seamlessly across the bezel
+                    if (scope.prevGlobalAddress && scope.prevGlobalAddress !== address && scope.prevGlobalRect.width > 0) {
+                        const fromOther = rectFromGlobal(scope.prevGlobalRect);
+                        gainAnim.stop();
+                        gain = 1;
+                        particles.startTransition(fromOther, toRect, root.time, Qt.point(0, 0), 0.34);
+                        return;
+                    }
+                    particles.clear();
+                    stripRect = copyRect(toRect);
                     fade(1);
                     return;
                 }
@@ -254,11 +315,12 @@ Scope {
 
             Component.onCompleted: syncFocus()
 
-            // Full-screen particle overlay: completely idle (0 vertices, 0 repaints) at rest, native refresh rate in flight
+            // Keep surfaces mapped across desktop monitors so swapping monitors never stalls creating/destroying
+            // NVIDIA EGL swapchains, while still unmapping on fullscreen monitors to preserve direct scanout
             StyledWindow {
                 screen: root.modelData
                 name: "focusglow"
-                visible: root.gain > 0 || root.travelling
+                visible: !root.monitorFullscreen
                 mask: Region {}
                 WlrLayershell.layer: WlrLayer.Top
                 WlrLayershell.exclusionMode: ExclusionMode.Ignore
@@ -281,9 +343,13 @@ Scope {
                     reach: root.reach
 
                     onFinished: {
-                        // Move resting strips to the destination and resume at the exact pixel-matched targetTime
-                        root.stripRect = root.copyRect(root.nowRect);
-                        root.time = particles.targetTime;
+                        if (root.shown) {
+                            // Move resting strips to the destination and resume at the exact pixel-matched targetTime
+                            root.stripRect = root.copyRect(root.nowRect);
+                            root.time = particles.targetTime;
+                        } else {
+                            root.gain = 0;
+                        }
                     }
                 }
 
@@ -322,7 +388,7 @@ Scope {
 
         screen: glow.modelData
         name: "focusglow"
-        visible: glow.gain > 0 || glow.travelling
+        visible: !glow.monitorFullscreen
         mask: Region {}
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
