@@ -86,6 +86,10 @@ Scope {
             property real time: 0
             readonly property bool travelling: particles.active
 
+            function copyRect(r: rect): rect {
+                return Qt.rect(r.x, r.y, r.width, r.height);
+            }
+
             function rectForWin(w: var): rect {
                 if (!w?.address || !monitor)
                     return Qt.rect(0, 0, 0, 0);
@@ -157,8 +161,8 @@ Scope {
                 if (!shown || nowRect.width <= 0 || nowRect.height <= 0) {
                     scrollTimer.stop();
                     particles.clear();
-                    nowRect = target;
-                    stripRect = target;
+                    nowRect = copyRect(target);
+                    stripRect = copyRect(target);
                     shown = address;
                     fade(1);
                     return;
@@ -166,18 +170,20 @@ Scope {
 
                 if (address !== shown) {
                     const prevAddr = shown;
-                    const fromRect = nowRect;
-                    nowRect = target;
+                    // Explicit value copy: in QML `const fromRect = nowRect` keeps a live property reference
+                    const fromRect = copyRect(nowRect);
+                    const toRect = copyRect(target);
+                    nowRect = copyRect(toRect);
                     shown = address;
                     gainAnim.stop();
                     gain = 1;
 
                     // If the new window landed in the exact same screen slot (Hyprland scrolling layout shifted the
                     // strip), wait one brief tick for Hyprland.refreshToplevels() to report where prevAddr scrolled to
-                    if (rectDelta(fromRect, target) < 40) {
+                    if (rectDelta(fromRect, toRect) < 40) {
                         pendingScrollAddr = prevAddr;
-                        pendingScrollFrom = fromRect;
-                        pendingScrollTo = target;
+                        pendingScrollFrom = copyRect(fromRect);
+                        pendingScrollTo = copyRect(toRect);
                         pendingScrollWs = w.workspace ?? "";
                         Hyprland.refreshToplevels();
                         scrollTimer.restart();
@@ -185,7 +191,7 @@ Scope {
                     }
 
                     scrollTimer.stop();
-                    particles.startTransition(fromRect, target, root.time, Qt.point(0, 0), 0.34);
+                    particles.startTransition(fromRect, toRect, root.time, Qt.point(0, 0), 0.34);
                     return;
                 }
 
@@ -194,11 +200,14 @@ Scope {
                 if (delta > 0.5) {
                     scope.fastPoll = true;
                     fastPollDecay.restart();
-                    if (particles.active && delta > 8)
-                        particles.clear();
-                    nowRect = target;
-                    if (!particles.active)
-                        stripRect = target;
+                    const prevRect = copyRect(nowRect);
+                    const toRect = copyRect(target);
+                    nowRect = copyRect(toRect);
+                    if (particles.active && delta > 8) {
+                        particles.startTransition(prevRect, toRect, root.time, Qt.point(0, 0), 0.24);
+                    } else if (!particles.active) {
+                        stripRect = copyRect(toRect);
+                    }
                 }
             }
 
@@ -273,7 +282,7 @@ Scope {
 
                     onFinished: {
                         // Move resting strips to the destination and resume at the exact pixel-matched targetTime
-                        root.stripRect = root.nowRect;
+                        root.stripRect = root.copyRect(root.nowRect);
                         root.time = particles.targetTime;
                     }
                 }

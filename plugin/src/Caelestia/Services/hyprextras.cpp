@@ -260,21 +260,27 @@ HyprExtras::SocketPtr HyprExtras::makeRequest(
 
     auto socket = SocketPtr::create(this);
 
-    QObject::connect(socket.data(), &QLocalSocket::connected, this, [=, this] {
-        QObject::connect(socket.data(), &QLocalSocket::readyRead, this, [socket, callback] {
-            auto response = socket->readAll();
-            callback(true, std::move(response));
-            socket->close();
+    QObject::connect(socket.data(), &QLocalSocket::connected, this, [this, socket, request, callback] {
+        QObject::connect(socket.data(), &QLocalSocket::readyRead, this, [this, socket, callback] {
+            auto sock = socket;
+            auto cb = callback;
+            auto response = sock->readAll();
+            sock->disconnect(this);
+            sock->close();
+            cb(true, std::move(response));
         });
 
         socket->write(request.toUtf8());
         socket->flush();
     });
 
-    QObject::connect(socket.data(), &QLocalSocket::errorOccurred, this, [=](QLocalSocket::LocalSocketError err) {
+    QObject::connect(socket.data(), &QLocalSocket::errorOccurred, this, [this, socket, request, callback](QLocalSocket::LocalSocketError err) {
+        auto sock = socket;
+        auto cb = callback;
         qCWarning(lcHypr) << "makeRequest: error making request:" << err << "| request:" << request;
-        callback(false, {});
-        socket->close();
+        sock->disconnect(this);
+        sock->close();
+        cb(false, {});
     });
 
     socket->connectToServer(m_requestSocket);

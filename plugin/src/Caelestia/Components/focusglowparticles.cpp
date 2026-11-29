@@ -562,6 +562,13 @@ void FocusGlowParticles::advance(qreal dt) {
         float x = p.startX + dx * static_cast<float>(ease);
         float y = p.startY + dy * static_cast<float>(ease);
 
+        // Preserve gentle mid-flight momentum if redirected (e.g. rapid mouse pass-through across windows)
+        if (p.carryVx != 0.0f || p.carryVy != 0.0f) {
+            const float mEnv = static_cast<float>(u * inv * inv * 0.07);
+            x += p.carryVx * mEnv;
+            y += p.carryVy * mEnv;
+        }
+
         // Couple dispersion and arc strictly to spatial progress `ease` (NOT raw `u`), so particles disperse
         // cleanly mid-flight and converge smoothly onto the new window with zero shaking on arrival
         const float spatialEnv = static_cast<float>(std::sin(kPi * ease));
@@ -644,6 +651,7 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
     if (!m_active || m_particles.isEmpty()) {
         if (geom->vertexCount() != 0) {
             geom->allocate(0);
+            geom->markVertexDataDirty();
             node->markDirty(QSGNode::DirtyGeometry);
         }
         return node;
@@ -678,6 +686,7 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
         *v++ = DotVertex{ x0, y1, a };
     }
 
+    geom->markVertexDataDirty();
     node->markDirty(QSGNode::DirtyGeometry);
     return node;
 }
