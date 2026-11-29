@@ -24,8 +24,6 @@ Scope {
     property int globalGen: 0
     property bool fastPoll: false
 
-    readonly property var activeWin: Hypr.extras.activeWindow
-
     function copyRect(r: rect): rect {
         return Qt.rect(r.x, r.y, r.width, r.height);
     }
@@ -38,7 +36,7 @@ Scope {
     }
 
     function updateGlobal(): void {
-        const w = activeWin;
+        const w = Hypr.extras.activeWindow;
         if (!w?.address || w.mapped === false || w.fullscreen) {
             prevGlobalAddress = "";
             prevGlobalRect = Qt.rect(0, 0, 0, 0);
@@ -107,7 +105,7 @@ Scope {
             required property ShellScreen modelData
 
             readonly property HyprlandMonitor monitor: Hypr.monitorFor(modelData)
-            readonly property bool monitorFullscreen: !!scope.activeWin?.fullscreen && scope.activeWin.monitor === monitor?.id
+            readonly property bool monitorFullscreen: !!Hypr.extras.activeWindow?.fullscreen && Hypr.extras.activeWindow.monitor === monitor?.id
             readonly property color ink: "#eeeae2"
             readonly property real dotOpacity: 0.95
             readonly property real cell: 2.0
@@ -162,15 +160,15 @@ Scope {
                 gainAnim.restart();
             }
 
-            function launch(fromRect: rect, toRect: rect, toGain: real, dur: real, scrollDelta = Qt.point(0, 0)): void {
+            function launch(fromRect: rect, toRect: rect, toGain: real, dur: real): void {
                 scrollTimer.stop();
                 gainAnim.stop();
                 gain = toGain;
-                particles.startTransition(fromRect, toRect, root.time, scrollDelta, dur);
+                particles.startTransition(fromRect, toRect, root.time, Qt.point(0, 0), dur);
             }
 
             function syncFocus(): void {
-                const w = scope.activeWin;
+                const w = Hypr.extras.activeWindow;
                 const focused = !!w?.address && w.mapped !== false && w.monitor === monitor?.id && !w.fullscreen;
                 const address = focused ? w.address : "";
                 const target = focused ? toLocal(w.x, w.y, w.width, w.height) : Qt.rect(0, 0, 0, 0);
