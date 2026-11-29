@@ -56,14 +56,14 @@ StyledRect {
 
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
-                    text: Time.format("ddd")
+                    text: Time.formatDate("ddd")
                     font: Tokens.font.body.builders.small.scale(0.9).build()
                     color: root.colour
                 }
 
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
-                    text: Time.format("d")
+                    text: Time.formatDate("d")
                     font: root.font.scale(1.1).build()
                     color: root.colour
                 }

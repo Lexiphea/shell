@@ -131,19 +131,19 @@ Item {
                 spacing: 0
 
                 StyledText {
-                    text: Time.format("MMMM").toUpperCase()
+                    text: Time.formatDate("MMMM").toUpperCase()
                     font: Tokens.font.clock.size(Tokens.font.title.medium.pointSize * root.clockScale).letterSpacing(4).weight(Font.Bold).build()
                     color: root.safeSecondary
                 }
 
                 StyledText {
-                    text: Time.format("dd")
+                    text: Time.formatDate("dd")
                     font: Tokens.font.clock.size(Tokens.font.headline.medium.pointSize * root.clockScale).letterSpacing(2).weight(Font.Medium).build()
                     color: root.safePrimary
                 }
 
                 StyledText {
-                    text: Time.format("dddd")
+                    text: Time.formatDate("dddd")
                     font: Tokens.font.clock.size(Tokens.font.body.large.pointSize * root.clockScale).letterSpacing(2).build()
                     color: root.safeSecondary
                 }
