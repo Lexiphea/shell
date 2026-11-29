@@ -65,6 +65,7 @@ protected:
     void computeExcludeMasks(const RectShapes& rectShapes);
     [[nodiscard]] bool isNearInvertedBorder(const QRectF& inner, qreal margin) const;
     void cacheInvertedRect(float pad);
+    void precomputeBorderData(float smoothFactor);
     void accumulateNeighbourFill(
         qsizetype index, const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const;
     void accumulateInvertedFill(
@@ -86,7 +87,9 @@ protected:
     float m_pendingDx = 0;
     float m_pendingDy = 0;
     bool m_cachedHasInverted = false;
+    bool m_cachedHasAnySink = false;
     float m_cachedInvertedRadius = 0;
+    float m_cachedKFrame = 1.0f;
     float m_cachedInvertedOuter[4] = {};
     float m_cachedInvertedInner[4] = {};
 };

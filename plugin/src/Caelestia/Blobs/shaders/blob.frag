@@ -18,6 +18,7 @@ layout(std140, binding = 0) uniform buf {
     int hasInverted;
     float invertedRadius;
     float dpr;
+    float kFrame;
     vec4 invertedOuter;
     vec4 invertedInner;
     vec4 rectData[80];
@@ -99,23 +100,11 @@ void main() {
 
         // Scale SDF on the axis facing a nearby border to narrow the smin blend zone
         // in that direction only, without reducing k (which would cause sharp edges).
-        if (hasInverted != 0) {
+        // xProx and yProx are pre-computed on CPU in props.yz (0 when far from border or no inverted rect).
+        float xProx = props.y;
+        float yProx = props.z;
+        if (xProx > 0.0 || yProx > 0.0) {
             vec2 screenHalf = sh.xy;
-
-            float distY0 = (center.y + screenHalf.y) - (invertedInner.y - invertedInner.w);
-            float distY1 = (invertedInner.y + invertedInner.w) - (center.y - screenHalf.y);
-            float distX0 = (center.x + screenHalf.x) - (invertedInner.x - invertedInner.z);
-            float distX1 = (invertedInner.x + invertedInner.z) - (center.x - screenHalf.x);
-
-            // 0 = far from border, 1 = at border (max compression)
-            float yProx = 1.0 - min(
-                smoothstep(0.0, smoothFactor, distY0),
-                smoothstep(0.0, smoothFactor, distY1)
-            );
-            float xProx = 1.0 - min(
-                smoothstep(0.0, smoothFactor, distX0),
-                smoothstep(0.0, smoothFactor, distX1)
-            );
 
             // Smooth axis weights: gradient-based at corners, face-based inside.
             vec2 q = abs(pixel - center) - screenHalf;
@@ -163,76 +152,65 @@ void main() {
         float dOuter = sdRoundedBox(pixel, invertedOuter.xy, invertedOuter.zw, 0.0) - 1.0;
         float dInner = sdRoundedBox(pixel, invertedInner.xy, invertedInner.zw, invertedRadius);
 
-        // Border sinks: track the opposite rect edge, clamped to border thickness
-        float innerTop = invertedInner.y - invertedInner.w;
-        float innerBot = invertedInner.y + invertedInner.w;
-        float innerLeft = invertedInner.x - invertedInner.z;
-        float innerRight = invertedInner.x + invertedInner.z;
-        float outerTop = invertedOuter.y - invertedOuter.w;
-        float outerBot = invertedOuter.y + invertedOuter.w;
-        float outerLeft = invertedOuter.x - invertedOuter.z;
-        float outerRight = invertedOuter.x + invertedOuter.z;
+        // Border sinks: only run when at least one rect penetrates the border (hasInverted > 1)
+        if (hasInverted > 1) {
+            float innerTop = invertedInner.y - invertedInner.w;
+            float innerBot = invertedInner.y + invertedInner.w;
+            float innerLeft = invertedInner.x - invertedInner.z;
+            float innerRight = invertedInner.x + invertedInner.z;
+            float outerTop = invertedOuter.y - invertedOuter.w;
+            float outerBot = invertedOuter.y + invertedOuter.w;
+            float outerLeft = invertedOuter.x - invertedOuter.z;
+            float outerRight = invertedOuter.x + invertedOuter.z;
 
-        // Sink onset / residual overlap: how far a rect must penetrate the border before
-        // the inner wall recedes to form its pocket. Too low and the wall recedes faster
-        // than the junction can stay convex, denting the inner edge inward near the rect's
-        // (squared) corners; too high and the rect nestles too deep before the wall yields.
-        // Half the circular smin gap-closing distance, (2-sqrt2)k/2.
-        float preOff = smoothFactor * (2.0 - sqrt(2.0)) * 0.5;
-        float s = smoothFactor * 2.0;
+            // Half the circular smin gap-closing distance, (2 - sqrt(2)) / 2 * smoothFactor
+            float preOff = smoothFactor * 0.29289322;
+            float s = smoothFactor * 2.0;
 
-        // Perpendicular proximity: full strength in border, fade inside inner area
-        float topZone = 1.0 - smoothstep(innerTop, innerTop + smoothFactor, pixel.y);
-        float botZone = smoothstep(innerBot - smoothFactor, innerBot, pixel.y);
-        float leftZone = 1.0 - smoothstep(innerLeft, innerLeft + smoothFactor, pixel.x);
-        float rightZone = smoothstep(innerRight - smoothFactor, innerRight, pixel.x);
+            // Perpendicular proximity: full strength in border, fade inside inner area
+            float topZone = 1.0 - smoothstep(innerTop, innerTop + smoothFactor, pixel.y);
+            float botZone = smoothstep(innerBot - smoothFactor, innerBot, pixel.y);
+            float leftZone = 1.0 - smoothstep(innerLeft, innerLeft + smoothFactor, pixel.x);
+            float rightZone = smoothstep(innerRight - smoothFactor, innerRight, pixel.x);
 
-        float sinkValue = 0.0;
-        for (int i = 0; i < rectCount; i++) {
-            // Screen-space center and pre-computed AABB half-extents
-            vec2 ctr = rectData[i * 5].xy;
-            vec2 sinkSh = rectData[i * 5 + 3].xy;
+            float sinkValue = 0.0;
+            for (int i = 0; i < rectCount; i++) {
+                vec4 sinkData = rectData[i * 5 + 3];
+                if (sinkData.z <= 0.0)
+                    continue;
 
-            // Top border: track rect's BOTTOM edge, only within border thickness
-            float topPen = clamp(innerTop - (ctr.y + sinkSh.y) - preOff, 0.0, innerTop - outerTop);
+                // Screen-space center and pre-computed AABB half-extents
+                vec2 ctr = rectData[i * 5].xy;
+                vec2 sinkSh = sinkData.xy;
 
-            // Bottom border: track rect's TOP edge
-            float botPen = clamp((ctr.y - sinkSh.y) - innerBot - preOff, 0.0, outerBot - innerBot);
+                // Top border: track rect's BOTTOM edge, only within border thickness
+                float topPen = clamp(innerTop - (ctr.y + sinkSh.y) - preOff, 0.0, innerTop - outerTop);
 
-            // Left border: track rect's RIGHT edge
-            float leftPen = clamp(innerLeft - (ctr.x + sinkSh.x) - preOff, 0.0, innerLeft - outerLeft);
+                // Bottom border: track rect's TOP edge
+                float botPen = clamp((ctr.y - sinkSh.y) - innerBot - preOff, 0.0, outerBot - innerBot);
 
-            // Right border: track rect's LEFT edge
-            float rightPen = clamp((ctr.x - sinkSh.x) - innerRight - preOff, 0.0, outerRight - innerRight);
+                // Left border: track rect's RIGHT edge
+                float leftPen = clamp(innerLeft - (ctr.x + sinkSh.x) - preOff, 0.0, innerLeft - outerLeft);
 
-            // No penetration means no sink
-            if (max(max(topPen, botPen), max(leftPen, rightPen)) <= 0.0)
-                continue;
+                // Right border: track rect's LEFT edge
+                float rightPen = clamp((ctr.x - sinkSh.x) - innerRight - preOff, 0.0, outerRight - innerRight);
 
-            // Lateral distance from pixel to rect's extent along each edge
-            float hLat = max(abs(pixel.x - ctr.x) - sinkSh.x, 0.0);
-            float vLat = max(abs(pixel.y - ctr.y) - sinkSh.y, 0.0);
+                // Lateral distance from pixel to rect's extent along each edge
+                float hLat = max(abs(pixel.x - ctr.x) - sinkSh.x, 0.0);
+                float vLat = max(abs(pixel.y - ctr.y) - sinkSh.y, 0.0);
 
-            float sink = max(
-                max(topPen * smoothstep(s, 0.0, hLat) * topZone,
-                    botPen * smoothstep(s, 0.0, hLat) * botZone),
-                max(leftPen * smoothstep(s, 0.0, vLat) * leftZone,
-                    rightPen * smoothstep(s, 0.0, vLat) * rightZone)
-            );
-            sinkValue = max(sinkValue, sink);
+                float sink = max(
+                    max(topPen * smoothstep(s, 0.0, hLat) * topZone,
+                        botPen * smoothstep(s, 0.0, hLat) * botZone),
+                    max(leftPen * smoothstep(s, 0.0, vLat) * leftZone,
+                        rightPen * smoothstep(s, 0.0, vLat) * rightZone)
+                );
+                sinkValue = max(sinkValue, sink);
+            }
+
+            dInner -= sinkValue;
         }
 
-        dInner -= sinkValue;
-
-        // The circular smax fillet has radius kFrame; when it exceeds the border thickness
-        // it can't complete inside the border, so the sharp outer-box term bleeds onto the
-        // inner edge and bulges the inner corners (worst when thickness < smoothFactor — the
-        // default border is thinner than the blend radius). Clamp kFrame to the thinnest side
-        // so the inner edge stays a clean constant-radius arc. Each inner corner is bounded by
-        // its thinner adjacent side, so the global min is correct for every corner.
-        float minThick = min(min(innerTop - outerTop, outerBot - innerBot),
-                             min(innerLeft - outerLeft, outerRight - innerRight));
-        float kFrame = clamp(min(smoothFactor, minThick - 1.0), 1.0, smoothFactor);
         dFrame = smaxSharpA(dOuter, -dInner, kFrame);
 
         if (dFrame < minDist)

@@ -16,6 +16,9 @@ struct BlobRectData {
     float invDeform[4] = { 1, 0, 0, 1 };
     // Screen-space AABB half-extents of the deformed rect
     float screenHalfX = 0, screenHalfY = 0;
+    // Pre-computed border proximity weights and sink flag (packed into unused UBO padding)
+    float xProx = 0, yProx = 0;
+    float hasSink = 0;
     // Effective per-corner radii (tr, br, bl, tl), pre-computed on CPU
     float radius[4] = { 0, 0, 0, 0 };
     // Bitmask of indices in this rect's m_cachedRects that mutually exclude (or are excluded by) this rect.
@@ -38,6 +41,7 @@ public:
     QColor m_color{ 0x44, 0x88, 0xff };
     int m_hasInverted = 0;
     float m_invertedRadius = 0;
+    float m_kFrame = 1.0f;
     float m_invertedOuter[4] = {};
     float m_invertedInner[4] = {};
     BlobRectData m_rects[k_maxRects] = {};

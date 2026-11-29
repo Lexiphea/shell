@@ -31,7 +31,7 @@ void BlobRect::updatePolish() {
                 this,
                 [this] {
                     if (m_physicsActive && m_group)
-                        m_group->markDirty();
+                        m_group->markShapeDirty(this);
                 },
                 Qt::QueuedConnection);
         }
