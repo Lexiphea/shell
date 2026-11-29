@@ -593,17 +593,6 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
         mat->setFlag(QSGMaterial::Blending);
         node->setMaterial(mat);
         node->setFlag(QSGNode::OwnsMaterial);
-        m_inkDirty = true;
-    }
-
-    if (m_inkDirty) {
-        auto* mat = static_cast<ParticleMaterial*>(node->material());
-        mat->uniforms.pad[0] = 0.0f;
-        mat->uniforms.pad[1] = 0.0f;
-        mat->uniforms.pad[2] = 0.0f;
-        writePremulColor(m_ink, mat->uniforms.ink);
-        node->markDirty(QSGNode::DirtyMaterial);
-        m_inkDirty = false;
     }
 
     auto* geom = node->geometry();
@@ -615,6 +604,13 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
         }
         return node;
     }
+
+    auto* mat = static_cast<ParticleMaterial*>(node->material());
+    mat->uniforms.pad[0] = 0.0f;
+    mat->uniforms.pad[1] = 0.0f;
+    mat->uniforms.pad[2] = 0.0f;
+    writePremulColor(m_ink, mat->uniforms.ink);
+    node->markDirty(QSGNode::DirtyMaterial);
 
     const float sz = static_cast<float>(m_dotSize);
     const float viewW = static_cast<float>(width());
@@ -666,7 +662,6 @@ void FocusGlowParticles::setInk(const QColor& color) {
     if (m_ink == color)
         return;
     m_ink = color;
-    m_inkDirty = true;
     emit inkChanged();
     update();
 }

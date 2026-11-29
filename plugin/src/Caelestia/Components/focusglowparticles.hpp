@@ -111,7 +111,6 @@ private:
 
     bool m_active = false;
     bool m_firstTick = false;
-    bool m_inkDirty = true;
     qreal m_targetTime = 0.0;
     double m_elapsed = 0.0;
     double m_maxEnd = 0.0;
