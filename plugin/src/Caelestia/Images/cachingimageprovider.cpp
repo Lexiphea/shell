@@ -215,14 +215,20 @@ DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fill
 
     // Crop or pad to the requested size
     if (result.image.size() != size) {
-        QImage canvas(size, QImage::Format_ARGB32_Premultiplied);
-        canvas.fill(Qt::transparent);
+        if (result.image.width() >= size.width() && result.image.height() >= size.height()) {
+            result.image = result.image.copy((result.image.width() - size.width()) / 2,
+                (result.image.height() - size.height()) / 2, size.width(), size.height());
+        } else {
+            QImage canvas(size, QImage::Format_ARGB32_Premultiplied);
+            canvas.fill(Qt::transparent);
 
-        QPainter painter(&canvas);
-        painter.drawImage(
-            (size.width() - result.image.width()) / 2, (size.height() - result.image.height()) / 2, result.image);
-        painter.end();
-        result.image = std::move(canvas);
+            QPainter painter(&canvas);
+            painter.setCompositionMode(QPainter::CompositionMode_Source);
+            painter.drawImage(
+                (size.width() - result.image.width()) / 2, (size.height() - result.image.height()) / 2, result.image);
+            painter.end();
+            result.image = std::move(canvas);
+        }
     }
 
     ImageCacher::instance()->schedule(cachePath, result.image);
