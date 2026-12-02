@@ -6,6 +6,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import Caelestia.Components
 import Caelestia.Config
+import Caelestia.State
 import qs.components.containers
 import qs.services
 
@@ -19,9 +20,11 @@ Scope {
     // Global active-window geometry tracked across monitors so dots fly seamlessly across bezels
     readonly property var enabledScreens: Screens.screens.filter(s => GlobalConfig.forScreen(s.name).focusGlow.enabled)
     readonly property bool anyEnabled: enabledScreens.length > 0
+    readonly property bool active: anyEnabled && !ShellState.locked && !RuntimeState.gameMode
     property string globalAddress: ""
     property rect globalRect: Qt.rect(0, 0, 0, 0)
     property int globalMonitor: -1
+    property int fullscreenMonitor: -1
     property string prevGlobalAddress: ""
     property rect prevGlobalRect: Qt.rect(0, 0, 0, 0)
     property int globalGen: 0
@@ -40,6 +43,7 @@ Scope {
 
     function updateGlobal(): void {
         const w = Hypr.extras.activeWindow;
+        fullscreenMonitor = w?.fullscreen ? (w.monitor ?? -1) : -1;
         if (!w?.address || w.mapped === false || w.fullscreen) {
             prevGlobalAddress = "";
             prevGlobalRect = Qt.rect(0, 0, 0, 0);
@@ -61,18 +65,24 @@ Scope {
     }
 
     onAnyEnabledChanged: {
-        if (anyEnabled) {
+        if (anyEnabled)
             reloadLayerRules();
-            Hyprland.refreshToplevels();
+    }
+
+    onActiveChanged: {
+        if (active) {
             Hypr.extras.refreshActiveWindow();
             updateGlobal();
+        } else {
+            fastPoll = false;
+            fastPollDecay.stop();
         }
     }
 
     Component.onCompleted: {
-        if (anyEnabled) {
+        if (anyEnabled)
             reloadLayerRules();
-            Hyprland.refreshToplevels();
+        if (active) {
             Hypr.extras.refreshActiveWindow();
             updateGlobal();
         }
@@ -83,7 +93,7 @@ Scope {
             scope.updateGlobal();
         }
 
-        enabled: scope.anyEnabled
+        enabled: scope.active
         target: Hypr.extras
     }
 
@@ -106,7 +116,7 @@ Scope {
     }
 
     Timer {
-        running: scope.anyEnabled && scope.globalAddress !== ""
+        running: scope.active && scope.globalAddress !== ""
         repeat: true
         interval: scope.fastPoll ? 33 : 250
         onTriggered: Hypr.extras.refreshActiveWindow()
@@ -121,7 +131,7 @@ Scope {
             required property ShellScreen modelData
 
             readonly property HyprlandMonitor monitor: Hypr.monitorFor(modelData)
-            readonly property bool monitorFullscreen: !!Hypr.extras.activeWindow?.fullscreen && Hypr.extras.activeWindow.monitor === monitor?.id
+            readonly property bool monitorFullscreen: scope.fullscreenMonitor !== -1 && scope.fullscreenMonitor === monitor?.id
             readonly property color ink: "#eeeae2"
             readonly property real dotOpacity: 0.95
             readonly property real cell: 2.0
@@ -139,22 +149,12 @@ Scope {
 
             // A show-on-hover bar slides over the window, so the resting ring's left edge follows the bar's live width
             readonly property real barEdge: ShellState.componentsFor(modelData)?.bar?.width ?? 0
-            readonly property rect ringRect: stripRect.x >= barEdge ? stripRect : Qt.rect(barEdge, stripRect.y, Math.max(0, stripRect.x + stripRect.width - barEdge), stripRect.height)
+            readonly property rect ringRect: gain <= 0 || particles.active || stripRect.x >= barEdge ? stripRect : Qt.rect(barEdge, stripRect.y, Math.max(0, stripRect.x + stripRect.width - barEdge), stripRect.height)
 
             function toLocal(x: real, y: real, w: real, h: real): rect {
                 if (!monitor || w <= 0 || h <= 0)
                     return Qt.rect(0, 0, 0, 0);
                 return Qt.rect(x - monitor.x, y - monitor.y, w, h);
-            }
-
-            function findToplevelIpc(addr: string): var {
-                if (!addr)
-                    return null;
-                for (const t of Hypr.toplevels?.values ?? []) {
-                    if (t?.lastIpcObject?.address === addr)
-                        return t.lastIpcObject;
-                }
-                return null;
             }
 
             function rectDelta(a: rect, b: rect): real {
@@ -166,6 +166,11 @@ Scope {
             }
 
             function fade(to: real): void {
+                if (Math.abs(gain - to) < 0.001) {
+                    gainAnim.stop();
+                    gain = to;
+                    return;
+                }
                 gainAnim.stop();
                 gainAnim.to = to;
                 gainAnim.duration = 200;
@@ -173,17 +178,16 @@ Scope {
             }
 
             function launch(fromRect: rect, toRect: rect, toGain: real, dur: real): void {
-                scrollTimer.stop();
+                pendingScroll = null;
                 gainAnim.stop();
                 gain = toGain;
                 particles.startTransition(fromRect, toRect, -1, Qt.point(0, 0), dur);
             }
 
             function syncFocus(): void {
-                const w = Hypr.extras.activeWindow;
-                const focused = !!w?.address && w.mapped !== false && w.monitor === monitor?.id && !w.fullscreen;
-                const address = focused ? w.address : "";
-                const target = focused ? toLocal(w.x, w.y, w.width, w.height) : Qt.rect(0, 0, 0, 0);
+                const focused = scope.globalAddress !== "" && scope.globalMonitor === monitor?.id;
+                const address = focused ? scope.globalAddress : "";
+                const target = focused ? toLocal(scope.globalRect.x, scope.globalRect.y, scope.globalRect.width, scope.globalRect.height) : Qt.rect(0, 0, 0, 0);
 
                 // Retry briefly if scrolling-layout IPC hasn't finished pulling an off-screen window onto the monitor
                 if (focused && !isOnScreen(target)) {
@@ -193,14 +197,17 @@ Scope {
                 }
 
                 if (!address) {
-                    if (shown && nowRect.width > 0 && nowRect.height > 0 && scope.globalAddress && scope.globalMonitor !== monitor?.id && scope.globalRect.width > 0) {
+                    if (!shown)
+                        return;
+                    if (nowRect.width > 0 && nowRect.height > 0 && scope.globalAddress && scope.globalMonitor !== monitor?.id && scope.globalRect.width > 0) {
                         const fromRect = scope.copyRect(nowRect);
                         const g = scope.globalRect;
                         shown = "";
+                        stripRect = Qt.rect(0, 0, 0, 0);
                         launch(fromRect, toLocal(g.x, g.y, g.width, g.height), 0, 0.34);
                         return;
                     }
-                    scrollTimer.stop();
+                    pendingScroll = null;
                     particles.clear();
                     shown = "";
                     fade(0);
@@ -215,7 +222,7 @@ Scope {
                         launch(toLocal(p.x, p.y, p.width, p.height), target, 1, 0.34);
                         return;
                     }
-                    scrollTimer.stop();
+                    pendingScroll = null;
                     particles.clear();
                     glide.stop();
                     stripRect = scope.copyRect(target);
@@ -234,14 +241,18 @@ Scope {
                     if (rectDelta(fromRect, target) < 40) {
                         gainAnim.stop();
                         gain = 1;
-                        pendingScroll = {
-                            addr: prevAddr,
-                            from: fromRect,
-                            to: scope.copyRect(target),
-                            ws: w.workspace ?? ""
-                        };
-                        Hyprland.refreshToplevels();
-                        scrollTimer.restart();
+                        const reqId = Hypr.extras.queryClient(prevAddr);
+                        if (reqId > 0) {
+                            pendingScroll = {
+                                id: reqId,
+                                addr: prevAddr,
+                                from: fromRect,
+                                to: scope.copyRect(target),
+                                ws: Hypr.extras.activeWindow?.workspace ?? ""
+                            };
+                        } else {
+                            particles.startTransition(fromRect, target, -1, Qt.point(0, 0), 0.36);
+                        }
                         return;
                     }
 
@@ -292,22 +303,22 @@ Scope {
 
             onMonitorChanged: syncFocus()
 
-            Timer {
-                id: scrollTimer
-
-                interval: 24
-                onTriggered: {
+            Connections {
+                function onClientQueried(requestId: int, win: var): void {
                     const pending = root.pendingScroll;
-                    if (!pending)
+                    if (!pending || pending.id !== requestId)
                         return;
-                    const prevIpc = root.findToplevelIpc(pending.addr);
+                    root.pendingScroll = null;
                     let scrollDelta = Qt.point(0, 0);
-                    if (prevIpc?.at && prevIpc?.size && prevIpc.monitor === root.monitor?.id && prevIpc.workspace?.name === pending.ws) {
-                        const prevNow = root.toLocal(prevIpc.at[0], prevIpc.at[1], prevIpc.size[0], prevIpc.size[1]);
+                    if (win.address === pending.addr && win.width > 0 && win.height > 0 && win.monitor === root.monitor?.id && win.workspace === pending.ws) {
+                        const prevNow = root.toLocal(win.x, win.y, win.width, win.height);
                         scrollDelta = Qt.point(prevNow.x - pending.from.x, prevNow.y - pending.from.y);
                     }
                     particles.startTransition(pending.from, pending.to, -1, scrollDelta, 0.36);
                 }
+
+                enabled: root.pendingScroll !== null
+                target: Hypr.extras
             }
 
             Timer {
@@ -343,7 +354,7 @@ Scope {
             StyledWindow {
                 screen: root.modelData
                 name: "focusglow"
-                visible: !root.monitorFullscreen
+                visible: scope.active && !root.monitorFullscreen
                 mask: Region {}
                 WlrLayershell.layer: WlrLayer.Top
                 WlrLayershell.exclusionMode: ExclusionMode.Ignore
@@ -373,12 +384,13 @@ Scope {
                             root.stripRect = scope.copyRect(root.nowRect);
                         } else {
                             root.gain = 0;
+                            root.stripRect = Qt.rect(0, 0, 0, 0);
                         }
                     }
                 }
 
                 FrameAnimation {
-                    running: particles.active
+                    running: scope.active && particles.active
                     onTriggered: particles.advance(frameTime)
                 }
             }
