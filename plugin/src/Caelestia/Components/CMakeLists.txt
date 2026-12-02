@@ -34,8 +34,11 @@ qt_add_shaders(caelestia-components "components_shaders"
         shaders/wavyline.vert
         shaders/focusglowparticles.frag
         shaders/focusglowparticles.vert
+        shaders/focusglowparticlesflight.vert
         shaders/focusglowring.frag
         shaders/focusglowring.vert
+        shaders/focusglowringpoints.frag
+        shaders/focusglowringpoints.vert
 )
 
 # Used from QML ShaderEffects, so built for the same GLSL versions as Qt's default vertex shader

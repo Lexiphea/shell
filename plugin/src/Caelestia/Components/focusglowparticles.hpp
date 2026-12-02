@@ -1,13 +1,16 @@
 #pragma once
 
 #include <qcolor.h>
+#include <qelapsedtimer.h>
 #include <qobject.h>
 #include <qpoint.h>
 #include <qqmlintegration.h>
 #include <qquickitem.h>
 #include <qrect.h>
 #include <qtimer.h>
-#include <qvector.h>
+
+#include <cstdint>
+#include <vector>
 
 namespace caelestia::shell::components {
 
@@ -82,29 +85,72 @@ signals:
 protected:
     QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
     void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
+    void itemChange(ItemChange change, const ItemChangeData& value) override;
 
 private:
+    struct DotVertex {
+        float x;
+        float y;
+        float alpha;
+    };
+
+    static_assert(sizeof(DotVertex) == 12);
+
+    struct RingPointVertex {
+        float x;
+        float y;
+        float s;
+        float d;
+        float edgeTaper;
+        float order;
+    };
+
+    static_assert(sizeof(RingPointVertex) == 24);
+
+    struct FlightVertex {
+        float startX;
+        float startY;
+        float dx;
+        float dy;
+        float arcOffsetX;
+        float arcOffsetY;
+        float delay;
+        float invDuration;
+        float fadeMode;
+        float initCarryVx;
+        float initCarryVy;
+        float scrollVecX;
+        float scrollVecY;
+    };
+
+    static_assert(sizeof(FlightVertex) == 52);
+
+    enum FadeMode : uint32_t {
+        FadeNone = 0,
+        FadeIn = 1,
+        FadeOut = 2,
+    };
+
+    // Read-only during advance(): position and alpha are closed-form functions of m_elapsed (zero dirty cache lines)
     struct Particle {
-        float x = 0.0f;
-        float y = 0.0f;
-        float prevX = 0.0f;
-        float prevY = 0.0f;
         float startX = 0.0f;
         float startY = 0.0f;
         float dx = 0.0f;
         float dy = 0.0f;
-        float carryVx = 0.0f;
-        float carryVy = 0.0f;
         float arcOffsetX = 0.0f;
         float arcOffsetY = 0.0f;
-        float scrollSpread = 0.0f;
-        float sideBias = 0.0f;
-        float edgeCenter = 0.0f;
         float delay = 0.0f;
-        float duration = 0.3f;
-        float alpha = 1.0f;
-        bool fadingIn = false;
-        bool fadingOut = false;
+        float invDuration = 3.3333333f;
+        uint32_t fadeMode = FadeNone;
+    };
+
+    static_assert(sizeof(Particle) == 36);
+
+    struct ParticleExtras {
+        float initCarryVx = 0.0f;
+        float initCarryVy = 0.0f;
+        float scrollVecX = 0.0f;
+        float scrollVecY = 0.0f;
     };
 
     struct SampledDot {
@@ -128,12 +174,18 @@ private:
     struct ParticleMetrics {
         float travel;
         float dNear;
+        float edgeCenter;
     };
 
-    void sampleRingCells(const QRectF& rect, double time, QVector<SampledDot>& out) const;
+    void sampleRingCells(const QRectF& rect, double time, std::vector<SampledDot>& out) const;
+    void buildRingPointCells(float viewW, float viewH, std::vector<RingPointVertex>& out) const;
+    void prepareRingPointCells();
+    void buildFlightVertices();
+    void stageParticlesAt(float elapsedF);
     void setActive(bool active);
     void setTargetTime(qreal t);
     void syncShimmerTimer();
+    void resetShimmerCadence();
 
     QColor m_ink = QColor::fromRgb(0xee, 0xea, 0xe2);
     qreal m_cell = 2.0;
@@ -144,13 +196,22 @@ private:
     QRectF m_stripRect;
     qreal m_gain = 0.0;
     double m_time = 0.0;
+    double m_idleTime = 0.0;
 
     QTimer m_shimmerTimer;
+    QElapsedTimer m_shimmerClock;
     bool m_active = false;
     bool m_firstTick = false;
+    bool m_hasCarry = false;
+    bool m_hasScroll = false;
     bool m_inkDirty = true;
     bool m_ringGeomDirty = true;
-    bool m_lastPointMode = false;
+    bool m_ringPointsCellsDirty = true;
+    bool m_ringPointsUploadDirty = true;
+    bool m_flightVerticesDirty = false;
+    bool m_flightUploadDirty = false;
+    bool m_stageDirty = false;
+    int m_ringSettledTicks = 0;
     int m_lastVertexDots = 0;
     qreal m_targetTime = 0.0;
     double m_elapsed = 0.0;
@@ -160,13 +221,22 @@ private:
     float m_scrollKickY = 0.0f;
     float m_scrollMag = 0.0f;
 
-    QVector<Particle> m_particles;
+    std::vector<Particle> m_particles;
+    // Cold per-particle data only accessed on redirected or scroll-kick flights
+    std::vector<ParticleExtras> m_extras;
+    // Pre-staged visible vertices packed during advance() for the dotSize > 1 CPU quad fallback
+    std::vector<DotVertex> m_stagedDots;
+    // Static per-flight VBO payload uploaded once per startTransition() for GPU-driven dotSize <= 1 flight
+    std::vector<FlightVertex> m_flightVertices;
+    // Cached static cell vertices for vertex-evaluated DrawPoints resting ring
+    std::vector<RingPointVertex> m_ringPointCells;
     // Reusable scratch buffers so steady-state focus switches perform zero heap allocations
-    QVector<SampledDot> m_targetDots;
-    QVector<SampledDot> m_fromDots;
-    QVector<SourceEntry> m_sources;
-    QVector<Particle> m_nextParticles;
-    QVector<ParticleMetrics> m_metrics;
+    std::vector<SampledDot> m_targetDots;
+    std::vector<SampledDot> m_fromDots;
+    std::vector<SourceEntry> m_sources;
+    std::vector<Particle> m_nextParticles;
+    std::vector<ParticleExtras> m_nextExtras;
+    std::vector<ParticleMetrics> m_metrics;
 };
 
 } // namespace caelestia::shell::components

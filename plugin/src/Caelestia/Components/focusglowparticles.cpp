@@ -6,9 +6,11 @@
 #include <qsgnode.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 namespace caelestia::shell::components {
 
@@ -17,27 +19,46 @@ using Qt::StringLiterals::operator""_s;
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
-
-struct DotVertex {
-    float x;
-    float y;
-    float alpha;
-};
-
-static_assert(sizeof(DotVertex) == 12);
+constexpr double kR2X = 0.7548776662;
+constexpr double kR2Y = 0.5698402910;
+constexpr int kShimmerActiveMs = 50;
+constexpr int kShimmerIdleMs = 100;
+constexpr double kShimmerIdleDelaySec = 3.0;
 
 const QSGGeometry::AttributeSet& dotAttributes() {
     static const QSGGeometry::Attribute kAttrs[] = {
         QSGGeometry::Attribute::create(0, 2, QSGGeometry::FloatType, true),
         QSGGeometry::Attribute::create(1, 1, QSGGeometry::FloatType, false),
     };
-    static const QSGGeometry::AttributeSet kSet = { 2, sizeof(DotVertex), kAttrs };
+    static const QSGGeometry::AttributeSet kSet = { 2, 12, kAttrs };
     return kSet;
 }
 
-// Matches std140 layout in focusglowparticles.vert/.frag starting at byte offset 68 (after qt_Matrix + qt_Opacity)
+const QSGGeometry::AttributeSet& ringPointAttributes() {
+    static const QSGGeometry::Attribute kAttrs[] = {
+        QSGGeometry::Attribute::create(0, 2, QSGGeometry::FloatType, true),
+        QSGGeometry::Attribute::create(1, 4, QSGGeometry::FloatType, false),
+    };
+    static const QSGGeometry::AttributeSet kSet = { 2, 24, kAttrs };
+    return kSet;
+}
+
+const QSGGeometry::AttributeSet& flightAttributes() {
+    static const QSGGeometry::Attribute kAttrs[] = {
+        QSGGeometry::Attribute::create(0, 2, QSGGeometry::FloatType, true),
+        QSGGeometry::Attribute::create(1, 4, QSGGeometry::FloatType, false),
+        QSGGeometry::Attribute::create(2, 3, QSGGeometry::FloatType, false),
+        QSGGeometry::Attribute::create(3, 4, QSGGeometry::FloatType, false),
+    };
+    static const QSGGeometry::AttributeSet kSet = { 4, 52, kAttrs };
+    return kSet;
+}
+
+// Matches std140 layout in focusglowparticles*.vert / focusglowparticles.frag starting at byte offset 68
 struct ParticleUniforms {
-    float pad[3];
+    float elapsed;
+    float hasCarry;
+    float hasScroll;
     float ink[4];
 };
 
@@ -57,6 +78,16 @@ struct RingUniforms {
 };
 
 static_assert(sizeof(RingUniforms) == 60);
+
+// Matches std140 layout in focusglowringpoints.vert/.frag starting at byte offset 68 (after qt_Matrix + qt_Opacity)
+struct RingPointsUniforms {
+    float time;
+    float gain;
+    float falloff;
+    float ink[4];
+};
+
+static_assert(sizeof(RingPointsUniforms) == 28);
 
 void writePremulColor(const QColor& c, float out[4]) {
     const auto a = static_cast<float>(c.alphaF());
@@ -119,6 +150,60 @@ QSGMaterialShader* ParticleMaterial::createShader(QSGRendererInterface::RenderMo
     return new ParticleShader;
 }
 
+class ParticleFlightMaterial : public QSGMaterial {
+public:
+    [[nodiscard]] QSGMaterialType* type() const override {
+        static QSGMaterialType sType;
+        return &sType;
+    }
+
+    [[nodiscard]] QSGMaterialShader* createShader(QSGRendererInterface::RenderMode mode) const override;
+
+    int compare(const QSGMaterial* other) const override {
+        // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
+        const auto c =
+            std::memcmp(&uniforms, &static_cast<const ParticleFlightMaterial*>(other)->uniforms, sizeof(uniforms));
+        return (c > 0) - (c < 0);
+    }
+
+    ParticleUniforms uniforms{};
+};
+
+class ParticleFlightShader : public QSGMaterialShader {
+public:
+    ParticleFlightShader() {
+        setShaderFileName(VertexStage, u":/shaders/focusglowparticlesflight.vert.qsb"_s);
+        setShaderFileName(FragmentStage, u":/shaders/focusglowparticles.frag.qsb"_s);
+    }
+
+    bool updateUniformData(RenderState& state, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) override {
+        QByteArray* const buf = state.uniformData();
+        Q_ASSERT(buf->size() >= 96);
+
+        bool changed = false;
+        if (state.isMatrixDirty()) {
+            std::memcpy(buf->data(), state.combinedMatrix().constData(), 64);
+            changed = true;
+        }
+        if (state.isOpacityDirty()) {
+            const float opacity = state.opacity();
+            std::memcpy(buf->data() + 64, &opacity, 4);
+            changed = true;
+        }
+        const auto& u = static_cast<ParticleFlightMaterial*>(newMaterial)->uniforms;
+        if (!oldMaterial || std::memcmp(buf->constData() + 68, &u, sizeof(ParticleUniforms)) != 0) {
+            std::memcpy(buf->data() + 68, &u, sizeof(ParticleUniforms));
+            changed = true;
+        }
+        return changed;
+    }
+};
+
+QSGMaterialShader* ParticleFlightMaterial::createShader(QSGRendererInterface::RenderMode mode) const {
+    Q_UNUSED(mode);
+    return new ParticleFlightShader;
+}
+
 class RingMaterial : public QSGMaterial {
 public:
     [[nodiscard]] QSGMaterialType* type() const override {
@@ -172,19 +257,179 @@ QSGMaterialShader* RingMaterial::createShader(QSGRendererInterface::RenderMode m
     return new RingShader;
 }
 
+class RingPointsMaterial : public QSGMaterial {
+public:
+    [[nodiscard]] QSGMaterialType* type() const override {
+        static QSGMaterialType sType;
+        return &sType;
+    }
+
+    [[nodiscard]] QSGMaterialShader* createShader(QSGRendererInterface::RenderMode mode) const override;
+
+    int compare(const QSGMaterial* other) const override {
+        // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
+        const auto c =
+            std::memcmp(&uniforms, &static_cast<const RingPointsMaterial*>(other)->uniforms, sizeof(uniforms));
+        return (c > 0) - (c < 0);
+    }
+
+    RingPointsUniforms uniforms{};
+};
+
+class RingPointsShader : public QSGMaterialShader {
+public:
+    RingPointsShader() {
+        setShaderFileName(VertexStage, u":/shaders/focusglowringpoints.vert.qsb"_s);
+        setShaderFileName(FragmentStage, u":/shaders/focusglowringpoints.frag.qsb"_s);
+    }
+
+    bool updateUniformData(RenderState& state, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) override {
+        QByteArray* const buf = state.uniformData();
+        Q_ASSERT(buf->size() >= 96);
+
+        bool changed = false;
+        if (state.isMatrixDirty()) {
+            std::memcpy(buf->data(), state.combinedMatrix().constData(), 64);
+            changed = true;
+        }
+        if (state.isOpacityDirty()) {
+            const float opacity = state.opacity();
+            std::memcpy(buf->data() + 64, &opacity, 4);
+            changed = true;
+        }
+        const auto& u = static_cast<RingPointsMaterial*>(newMaterial)->uniforms;
+        if (!oldMaterial || std::memcmp(buf->constData() + 68, &u, sizeof(RingPointsUniforms)) != 0) {
+            std::memcpy(buf->data() + 68, &u, sizeof(RingPointsUniforms));
+            changed = true;
+        }
+        return changed;
+    }
+};
+
+QSGMaterialShader* RingPointsMaterial::createShader(QSGRendererInterface::RenderMode mode) const {
+    Q_UNUSED(mode);
+    return new RingPointsShader;
+}
+
+// Owns ring, vertex-evaluated point-ring, GPU flight & CPU quad particle child nodes to avoid allocate(0, 0) churn
+class FocusGlowRootNode : public QSGNode {
+public:
+    QSGGeometryNode* ringNode = nullptr;
+    QSGGeometryNode* ringPointsNode = nullptr;
+    QSGGeometryNode* particleFlightNode = nullptr;
+    QSGGeometryNode* particleNode = nullptr;
+    bool ringAttached = false;
+    bool ringPointsAttached = false;
+    bool particleFlightAttached = false;
+    bool particleAttached = false;
+
+    ~FocusGlowRootNode() override {
+        if (ringAttached)
+            removeChildNode(ringNode);
+        if (ringPointsAttached)
+            removeChildNode(ringPointsNode);
+        if (particleFlightAttached)
+            removeChildNode(particleFlightNode);
+        if (particleAttached)
+            removeChildNode(particleNode);
+        delete ringNode;
+        delete ringPointsNode;
+        delete particleFlightNode;
+        delete particleNode;
+    }
+
+    void setRingAttached(bool attach) {
+        if (ringAttached == attach)
+            return;
+        if (attach)
+            appendChildNode(ringNode);
+        else
+            removeChildNode(ringNode);
+        ringAttached = attach;
+    }
+
+    void setRingPointsAttached(bool attach) {
+        if (ringPointsAttached == attach)
+            return;
+        if (attach)
+            appendChildNode(ringPointsNode);
+        else
+            removeChildNode(ringPointsNode);
+        ringPointsAttached = attach;
+    }
+
+    void setParticleFlightAttached(bool attach) {
+        if (particleFlightAttached == attach)
+            return;
+        if (attach)
+            appendChildNode(particleFlightNode);
+        else
+            removeChildNode(particleFlightNode);
+        particleFlightAttached = attach;
+    }
+
+    void setParticleAttached(bool attach) {
+        if (particleAttached == attach)
+            return;
+        if (attach)
+            appendChildNode(particleNode);
+        else
+            removeChildNode(particleNode);
+        particleAttached = attach;
+    }
+};
+
 inline double fract(double x) {
     return x - std::floor(x);
 }
 
-// Fast deterministic integer hash in [0, 1) (replaces slow std::sin hashing)
-inline float hash01(int i, int salt) {
+// Fast inline exp(x) for x in [-1.2, 0.2] (max relative error < 1.6e-6 on [-1, 0]); replaces ~12k exp@GLIBC calls
+inline double fastExpSmall(double x) {
+    if (x < -1.2 || x > 0.2)
+        return std::exp(x);
+    constexpr double kExpNegHalf = 0.60653065971263342360;
+    const double u = x + 0.5;
+    return kExpNegHalf *
+           (1.0 +
+               u * (1.0 + u * (0.5 + u * (1.0 / 6.0 + u * (1.0 / 24.0 + u * (1.0 / 120.0 + u * (1.0 / 720.0)))))));
+}
+
+inline uint32_t hashU32(int i, int salt) {
     uint32_t h = static_cast<uint32_t>(i) * 0x9e3779b1u ^ static_cast<uint32_t>(salt) * 0x85ebca6bu;
     h ^= h >> 16;
     h *= 0x7feb352du;
     h ^= h >> 15;
     h *= 0x846ca68bu;
     h ^= h >> 16;
-    return static_cast<float>(h >> 8) * (1.0f / 16777216.0f);
+    return h;
+}
+
+// Fast deterministic integer hash in [0, 1) (replaces slow std::sin hashing)
+inline float hash01(int i, int salt) {
+    return static_cast<float>(hashU32(i, salt) >> 8) * (1.0f / 16777216.0f);
+}
+
+// Precomputed 256-entry unit-circle LUT for random scatter angles (eliminates ~4000 sincosf calls per focus switch)
+const std::array<std::pair<float, float>, 256>& scatterLut() {
+    static const auto kLut = [] {
+        std::array<std::pair<float, float>, 256> lut{};
+        for (size_t i = 0; i < lut.size(); ++i) {
+            const double ang = static_cast<double>(i) * (2.0 * kPi / 256.0);
+            lut[i] = { static_cast<float>(std::cos(ang)), static_cast<float>(std::sin(ang)) };
+        }
+        return lut;
+    }();
+    return kLut;
+}
+
+// Fast SSE2-friendly floor/round without libm PLT calls (exact on finite screen-range floats)
+inline float fastFloor(float x) {
+    const int i = static_cast<int>(x);
+    return static_cast<float>(i - (static_cast<float>(i) > x ? 1 : 0));
+}
+
+inline float fastRound(float x) {
+    return static_cast<float>(static_cast<int>(x >= 0.0f ? (x + 0.5f) : (x - 0.5f)));
 }
 
 // Fast sin(pi * x) for x in [0, 1]: exact at 0, 0.5, 1; max error < 0.0011
@@ -193,13 +438,69 @@ inline float fastSinPi(float x) {
     return p * (0.775f + 0.225f * p);
 }
 
+// Fast minimax sin/cos for decorative curl field (max error < 2e-5)
+inline void fastSinCos(float x, float& outS, float& outC) {
+    constexpr float kInvTwoPi = 0.15915494309189533577f;
+    constexpr float kTwoPi = 6.28318530717958647692f;
+    constexpr float kHalfPi = 1.57079632679489661923f;
+    constexpr float kPiF = static_cast<float>(kPi);
+
+    float r = x - fastRound(x * kInvTwoPi) * kTwoPi;
+    float cSign = 1.0f;
+    if (r > kHalfPi) {
+        r = kPiF - r;
+        cSign = -1.0f;
+    } else if (r < -kHalfPi) {
+        r = -kPiF - r;
+        cSign = -1.0f;
+    }
+    const float r2 = r * r;
+    outS = r * (1.0f + r2 * (-0.166666567f + r2 * (0.0083330255f - 0.000198074187f * r2)));
+    outC = cSign * (1.0f + r2 * (-0.49999994f + r2 * (0.041666031f - 0.001388652f * r2)));
+}
+
+inline float fastCos(float x) {
+    float s = 0.0f;
+    float c = 0.0f;
+    fastSinCos(x, s, c);
+    return c;
+}
+
+// Hoisted time/seed curl field constants so startTransition() never recomputes loop-invariant phases per particle
+struct CurlField {
+    float phaseA1;
+    float phaseB1;
+    float phaseDiff;
+    float phaseSum;
+
+    CurlField(float t, float seed)
+        : phaseA1(t * 1.4f + seed)
+        , phaseB1(-t * 1.1f + seed * 1.7f)
+        , phaseDiff(t * 3.3f + seed * 1.4f)
+        , phaseSum(t * 0.3f + seed * 3.2f) {}
+
+    inline void eval(float x, float y, float& outX, float& outY) const {
+        float sa1 = 0.0f;
+        float ca1 = 0.0f;
+        float sb1 = 0.0f;
+        float cb1 = 0.0f;
+        fastSinCos(x * 0.0028f + phaseA1, sa1, ca1);
+        fastSinCos(y * 0.0031f + phaseB1, sb1, cb1);
+
+        const float diff = x * (0.0056f * 0.15f) - y * (0.0056f * 1.85f) + phaseDiff;
+        const float sum = x * (0.0056f * 1.85f) - y * (0.0056f * 0.15f) + phaseSum;
+        outX = -sa1 * sb1 - 0.35f * fastCos(diff);
+        outY = -ca1 * cb1 - 0.35f * fastCos(sum);
+    }
+};
+
 // Signed distance from (px, py) to a rounded rect centred on the origin (identical to focusglowring.frag)
 inline double outsideSdf(double px, double py, double hw, double hh, double r) {
     const double qx = std::abs(px) - hw + r;
     const double qy = std::abs(py) - hh + r;
     const double mx = std::max(qx, 0.0);
     const double my = std::max(qy, 0.0);
-    const double len = (mx == 0.0) ? my : ((my == 0.0) ? mx : std::sqrt(mx * mx + my * my));
+    const double len = (mx <= 0.0) ? my : ((my <= 0.0) ? mx : std::sqrt(mx * mx + my * my));
     return len + std::min(std::max(qx, qy), 0.0) - r;
 }
 
@@ -231,7 +532,7 @@ struct ShimmerWave {
     double invF;
 };
 
-// Identical wave formula to focusglowring.frag; hoisted per column/row across straight ring bands
+// Identical wave formula to focusglowring.frag; used for corner cells
 inline ShimmerWave evalWave(double s, double time, double baseFalloff) {
     const double w1 = std::sin(s * 0.015 - time * 2.3);
     const double w2 = std::sin(s * 0.041 + time * 1.5);
@@ -241,27 +542,77 @@ inline ShimmerWave evalWave(double s, double time, double baseFalloff) {
     return ShimmerWave{ s, 0.16 + 0.84 * crest, 1.0 / f };
 }
 
-// Broad, silky divergence-free 2D curl vector using exact trig identities + float sincosf
-inline void evalCurl(float x, float y, float t, float seed, float& outX, float& outY) {
-    const float a1 = x * 0.0028f + t * 1.4f + seed;
-    const float b1 = y * 0.0031f - t * 1.1f + seed * 1.7f;
-    float sa1 = 0.0f;
-    float ca1 = 0.0f;
-    float sb1 = 0.0f;
-    float cb1 = 0.0f;
-    sincosf(a1, &sa1, &ca1);
-    sincosf(b1, &sb1, &cb1);
+// Phasor rotation stepper for constant-stride straight spans (eliminates ~18k std::sin() calls per focus switch)
+struct WaveStepper {
+    double s = 0.0;
+    double stepS = 2.0;
+    double baseFalloff = 3.8;
+    double s1 = 0.0;
+    double c1 = 1.0;
+    double s2 = 0.0;
+    double c2 = 1.0;
+    double s3 = 0.0;
+    double c3 = 1.0;
+    double ds1 = 0.0;
+    double dc1 = 1.0;
+    double ds2 = 0.0;
+    double dc2 = 1.0;
+    double ds3 = 0.0;
+    double dc3 = 1.0;
 
-    const float a2 = (x - y) * 0.0056f + t * 1.8f + seed * 2.3f;
-    const float b2 = (x + y) * (0.0056f * 0.85f) - t * 1.5f + seed * 0.9f;
-    outX = -sa1 * sb1 - 0.35f * std::cos(a2 - b2);
-    outY = -ca1 * cb1 - 0.35f * std::cos(a2 + b2);
+    void init(double s0, double step, double time, double falloff) {
+        s = s0;
+        stepS = step;
+        baseFalloff = falloff;
+        sincos(s0 * 0.015 - time * 2.3, &s1, &c1);
+        sincos(s0 * 0.041 + time * 1.5, &s2, &c2);
+        sincos(s0 * 0.089 - time * 3.1, &s3, &c3);
+        sincos(step * 0.015, &ds1, &dc1);
+        sincos(step * 0.041, &ds2, &dc2);
+        sincos(step * 0.089, &ds3, &dc3);
+    }
+
+    [[nodiscard]] inline ShimmerWave eval() const {
+        const double crest = std::clamp(0.45 + 0.30 * s1 + 0.20 * s2 + 0.10 * s3, 0.0, 1.0);
+        const double f = baseFalloff * (0.72 + 0.52 * crest);
+        return ShimmerWave{ s, 0.16 + 0.84 * crest, 1.0 / f };
+    }
+
+    inline void advance() {
+        s += stepS;
+        const double ns1 = s1 * dc1 + c1 * ds1;
+        c1 = c1 * dc1 - s1 * ds1;
+        s1 = ns1;
+        const double ns2 = s2 * dc2 + c2 * ds2;
+        c2 = c2 * dc2 - s2 * ds2;
+        s2 = ns2;
+        const double ns3 = s3 * dc3 + c3 * ds3;
+        c3 = c3 * dc3 - s3 * ds3;
+        s3 = ns3;
+    }
+};
+
+template <typename T, typename Less>
+void insertionSort(std::vector<T>& vec, Less less) {
+    const auto n = vec.size();
+    auto* data = vec.data();
+    for (size_t i = 1; i < n; ++i) {
+        if (!less(data[i], data[i - 1]))
+            continue;
+        const T key = data[i];
+        size_t j = i;
+        while (j > 0 && less(key, data[j - 1])) {
+            data[j] = data[j - 1];
+            --j;
+        }
+        data[j] = key;
+    }
 }
 
 inline float distToRect(float x, float y, float left, float top, float right, float bottom) {
-    const float dx = x - std::clamp(x, left, right);
-    const float dy = y - std::clamp(y, top, bottom);
-    return std::sqrt(dx * dx + dy * dy);
+    const float adx = std::abs(x - std::clamp(x, left, right));
+    const float ady = std::abs(y - std::clamp(y, top, bottom));
+    return (adx <= 0.0f) ? ady : ((ady <= 0.0f) ? adx : std::sqrt(adx * adx + ady * ady));
 }
 
 inline void writeClippedQuad(QSGGeometry::Point2D* v, float x, float y, float w, float h, float viewW, float viewH) {
@@ -275,25 +626,62 @@ inline void writeClippedQuad(QSGGeometry::Point2D* v, float x, float y, float w,
     v[3].set(r, b);
 }
 
+inline void writeEmptyQuad(QSGGeometry::Point2D* v) {
+    v[0].set(0.0f, 0.0f);
+    v[1].set(0.0f, 0.0f);
+    v[2].set(0.0f, 0.0f);
+    v[3].set(0.0f, 0.0f);
+}
+
 } // namespace
 
 FocusGlowParticles::FocusGlowParticles(QQuickItem* parent)
     : QQuickItem(parent) {
     setFlag(ItemHasContents);
-    m_shimmerTimer.setInterval(33);
+    // Adaptive resting cadence (20 Hz -> 10 Hz after 3s idle) with elapsed-time delta: identical wave velocity,
+    // half the full-screen Wayland swaps and compositor recomposites while idle
+    m_shimmerTimer.setInterval(kShimmerActiveMs);
     QObject::connect(&m_shimmerTimer, &QTimer::timeout, this, [this] {
-        m_time += 0.033;
+        const double fallbackDt = static_cast<double>(m_shimmerTimer.interval()) * 0.001;
+        const double dt = m_shimmerClock.isValid()
+                              ? std::clamp(static_cast<double>(m_shimmerClock.restart()) * 0.001, 0.001, 0.15)
+                              : fallbackDt;
+        m_time += dt;
+        m_idleTime += dt;
+        if (m_idleTime >= kShimmerIdleDelaySec && m_shimmerTimer.interval() != kShimmerIdleMs)
+            m_shimmerTimer.setInterval(kShimmerIdleMs);
+        if (m_ringSettledTicks < 2)
+            ++m_ringSettledTicks;
+        prepareRingPointCells();
         update();
     });
 }
 
+void FocusGlowParticles::resetShimmerCadence() {
+    m_idleTime = 0.0;
+    if (m_shimmerTimer.interval() != kShimmerActiveMs)
+        m_shimmerTimer.setInterval(kShimmerActiveMs);
+}
+
 void FocusGlowParticles::syncShimmerTimer() {
-    const bool want = !m_active && m_gain > 0.0 && m_stripRect.width() > 0.0 && m_stripRect.height() > 0.0;
+    const bool want =
+        isVisible() && !m_active && m_gain > 0.0 && m_stripRect.width() > 0.0 && m_stripRect.height() > 0.0;
     if (want) {
-        if (!m_shimmerTimer.isActive())
+        if (!m_shimmerTimer.isActive()) {
+            resetShimmerCadence();
+            m_shimmerClock.restart();
             m_shimmerTimer.start();
+        }
     } else if (m_shimmerTimer.isActive()) {
         m_shimmerTimer.stop();
+        m_shimmerClock.invalidate();
+    }
+}
+
+void FocusGlowParticles::itemChange(ItemChange change, const ItemChangeData& value) {
+    QQuickItem::itemChange(change, value);
+    if (change == ItemVisibleHasChanged || change == ItemSceneChange) {
+        syncShimmerTimer();
     }
 }
 
@@ -301,11 +689,17 @@ void FocusGlowParticles::geometryChange(const QRectF& newGeometry, const QRectF&
     QQuickItem::geometryChange(newGeometry, oldGeometry);
     if (newGeometry.size() != oldGeometry.size()) {
         m_ringGeomDirty = true;
-        update();
+        m_ringPointsCellsDirty = true;
+        resetShimmerCadence();
+        if (m_active && m_dotSize > 1.0)
+            m_stageDirty = true;
+        prepareRingPointCells();
+        if (m_active || m_gain > 0.0)
+            update();
     }
 }
 
-void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, QVector<SampledDot>& dots) const {
+void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, std::vector<SampledDot>& dots) const {
     dots.clear();
     const double rw = rect.width();
     const double rh = rect.height();
@@ -346,7 +740,7 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, QVecto
     const int innerMinGy = static_cast<int>(std::floor((ry + corner) / cell)) + 1;
     const int innerMaxGy = static_cast<int>(std::floor((rBottom - corner) / cell)) - 1;
 
-    const qsizetype est = static_cast<qsizetype>(perim / cell * 0.9) + 256;
+    const auto est = static_cast<size_t>(perim / cell * 0.9) + 256;
     if (dots.capacity() < est)
         dots.reserve(est);
 
@@ -354,6 +748,11 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, QVecto
     const double straightRight = rRight - corner;
     const double straightTop = ry + corner;
     const double straightBottom = rBottom - corner;
+
+    const int straightMinGx = std::max(minGx, static_cast<int>(std::ceil(straightLeft / cell - 0.5)));
+    const int straightMaxGx = std::min(maxGx, static_cast<int>(std::floor(straightRight / cell - 0.5)));
+    const int straightMinGy = std::max(innerMinGy, static_cast<int>(std::ceil(straightTop / cell - 0.5)));
+    const int straightMaxGy = std::min(innerMaxGy, static_cast<int>(std::floor(straightBottom / cell - 0.5)));
 
     auto emitDot = [&](int gx, int gy, double cx, double cy, double s) {
         dots.push_back(SampledDot{
@@ -365,18 +764,6 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, QVecto
         });
     };
 
-    // Fast path for cells along a straight edge where distance d is already known and exp(-d / f) steps geometrically
-    auto testStraight = [&](int gx, int gy, double cx, double cy, double d, double decay, const ShimmerWave& wave) {
-        const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
-        const double tone = wave.amp * decay * edgeTaper;
-        if (tone <= 0.03)
-            return;
-        const double order =
-            fract(static_cast<double>(gx) * 0.7548776662 + static_cast<double>(gy) * 0.5698402910) * 0.94 + 0.03;
-        if (tone > order)
-            emitDot(gx, gy, cx, cy, wave.s);
-    };
-
     auto testWithWave = [&](int gx, int gy, double cx, double cy, const ShimmerWave& wave) {
         const double d = outsideSdf(cx - rcx, cy - rcy, hw, hh, corner);
         if (d < 0.0 || d > 14.5)
@@ -385,8 +772,7 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, QVecto
         const double upper = wave.amp * edgeTaper;
         if (upper <= 0.03)
             return;
-        const double order =
-            fract(static_cast<double>(gx) * 0.7548776662 + static_cast<double>(gy) * 0.5698402910) * 0.94 + 0.03;
+        const double order = fract(static_cast<double>(gx) * kR2X + static_cast<double>(gy) * kR2Y) * 0.94 + 0.03;
         if (upper <= order)
             return;
         if (upper * std::exp(-d * wave.invF) > order)
@@ -400,8 +786,7 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, QVecto
         const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
         if (edgeTaper <= 0.03)
             return;
-        const double order =
-            fract(static_cast<double>(gx) * 0.7548776662 + static_cast<double>(gy) * 0.5698402910) * 0.94 + 0.03;
+        const double order = fract(static_cast<double>(gx) * kR2X + static_cast<double>(gy) * kR2Y) * 0.94 + 0.03;
         if (edgeTaper <= order)
             return;
         const double s = alongPerimeter(cx - rx, cy - ry, rw, rh);
@@ -423,125 +808,767 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, QVecto
     const int rightOutMin = std::max(rightStart, static_cast<int>(std::ceil(rRight / cell - 0.5)));
 
     // Scan clockwise (top L->R, right T->B, bottom R->L, left B->T) so output is ~99% pre-sorted by perimeter u.
-    // Along straight spans, distance d steps by +cell so exp(-d/f) runs as one geometric multiply per cell.
+    // Along straight spans: phasor recurrence steps wave sines, inline fastExpSmall + sqrt(stepDecay) eliminate
+    // exp@GLIBC calls, R2 threshold steps incrementally, and inner loops break immediately once tone <= 0.03.
 
     // 1. Top band (left -> right)
-    for (int gx = minGx; gx <= maxGx; ++gx) {
+    const int topCornerLeftEnd = std::min(maxGx, straightMinGx - 1);
+    for (int gx = minGx; gx <= topCornerLeftEnd; ++gx) {
         const double cx = (static_cast<double>(gx) + 0.5) * cell;
         const auto colWave = evalWave(std::clamp(cx - rx, 0.0, rw), time, falloff);
-        if (cx >= straightLeft && cx <= straightRight) {
-            if (topOutMax >= minGy) {
-                const double stepDecay = std::exp(-cell * colWave.invF);
-                double cy = (static_cast<double>(topOutMax) + 0.5) * cell;
-                double d = ry - cy;
-                double decay = std::exp(-d * colWave.invF);
-                for (int gy = topOutMax; gy >= minGy && d <= 14.5; --gy) {
-                    testStraight(gx, gy, cx, cy, d, decay, colWave);
-                    cy -= cell;
-                    d += cell;
-                    decay *= stepDecay;
-                }
+        for (int gy = minGy; gy <= topEnd; ++gy) {
+            const double cy = (static_cast<double>(gy) + 0.5) * cell;
+            if (cy <= ry)
+                testWithWave(gx, gy, cx, cy, colWave);
+            else
+                testExact(gx, gy, cx, cy);
+        }
+    }
+
+    if (straightMinGx <= straightMaxGx && topOutMax >= minGy) {
+        WaveStepper stepper;
+        const double cx0 = (static_cast<double>(straightMinGx) + 0.5) * cell;
+        stepper.init(cx0 - rx, cell, time, falloff);
+        const double cy0 = (static_cast<double>(topOutMax) + 0.5) * cell;
+        const double d0 = ry - cy0;
+        const bool halfCell = std::abs(d0 - 0.5 * cell) < 1e-9;
+        double r2Col = fract(static_cast<double>(straightMinGx) * kR2X + static_cast<double>(topOutMax) * kR2Y);
+        for (int gx = straightMinGx; gx <= straightMaxGx; ++gx) {
+            const double cx = (static_cast<double>(gx) + 0.5) * cell;
+            const auto colWave = stepper.eval();
+            const double stepDecay = fastExpSmall(-cell * colWave.invF);
+            double cy = cy0;
+            double d = d0;
+            double decay = halfCell ? std::sqrt(stepDecay) : fastExpSmall(-d0 * colWave.invF);
+            double r2 = r2Col;
+            for (int gy = topOutMax; gy >= minGy && d <= 14.5; --gy) {
+                const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                const double tone = colWave.amp * decay * edgeTaper;
+                if (tone <= 0.03)
+                    break;
+                if (tone > r2 * 0.94 + 0.03)
+                    emitDot(gx, gy, cx, cy, colWave.s);
+                cy -= cell;
+                d += cell;
+                decay *= stepDecay;
+                r2 -= kR2Y;
+                if (r2 < 0.0)
+                    r2 += 1.0;
             }
-        } else {
-            for (int gy = minGy; gy <= topEnd; ++gy) {
-                const double cy = (static_cast<double>(gy) + 0.5) * cell;
-                if (cy <= ry)
-                    testWithWave(gx, gy, cx, cy, colWave);
-                else
-                    testExact(gx, gy, cx, cy);
-            }
+            stepper.advance();
+            r2Col += kR2X;
+            if (r2Col >= 1.0)
+                r2Col -= 1.0;
+        }
+    }
+
+    const int topCornerRightStart = std::max(topCornerLeftEnd + 1, straightMaxGx + 1);
+    for (int gx = topCornerRightStart; gx <= maxGx; ++gx) {
+        const double cx = (static_cast<double>(gx) + 0.5) * cell;
+        const auto colWave = evalWave(std::clamp(cx - rx, 0.0, rw), time, falloff);
+        for (int gy = minGy; gy <= topEnd; ++gy) {
+            const double cy = (static_cast<double>(gy) + 0.5) * cell;
+            if (cy <= ry)
+                testWithWave(gx, gy, cx, cy, colWave);
+            else
+                testExact(gx, gy, cx, cy);
         }
     }
 
     if (hasVertMid) {
         // 2. Right band (top -> bottom)
         if (rightStart <= maxGx) {
-            for (int gy = innerMinGy; gy <= innerMaxGy; ++gy) {
+            const int rightCornerTopEnd = std::min(innerMaxGy, straightMinGy - 1);
+            for (int gy = innerMinGy; gy <= rightCornerTopEnd; ++gy) {
                 const double cy = (static_cast<double>(gy) + 0.5) * cell;
                 const auto rightWave = evalWave(rw + std::clamp(cy - ry, 0.0, rh), time, falloff);
-                if (cy >= straightTop && cy <= straightBottom) {
-                    if (rightOutMin <= maxGx) {
-                        const double stepDecay = std::exp(-cell * rightWave.invF);
-                        double cx = (static_cast<double>(rightOutMin) + 0.5) * cell;
-                        double d = cx - rRight;
-                        double decay = std::exp(-d * rightWave.invF);
-                        for (int gx = rightOutMin; gx <= maxGx && d <= 14.5; ++gx) {
-                            testStraight(gx, gy, cx, cy, d, decay, rightWave);
-                            cx += cell;
-                            d += cell;
-                            decay *= stepDecay;
-                        }
-                    }
-                } else {
-                    for (int gx = rightStart; gx <= maxGx; ++gx) {
-                        const double cx = (static_cast<double>(gx) + 0.5) * cell;
-                        if (cx >= rRight)
-                            testWithWave(gx, gy, cx, cy, rightWave);
-                        else
-                            testExact(gx, gy, cx, cy);
-                    }
+                for (int gx = rightStart; gx <= maxGx; ++gx) {
+                    const double cx = (static_cast<double>(gx) + 0.5) * cell;
+                    if (cx >= rRight)
+                        testWithWave(gx, gy, cx, cy, rightWave);
+                    else
+                        testExact(gx, gy, cx, cy);
                 }
             }
-        }
 
-        // 3. Bottom band (right -> left)
-        for (int gx = maxGx; gx >= minGx; --gx) {
-            const double cx = (static_cast<double>(gx) + 0.5) * cell;
-            const auto colWave = evalWave(2.0 * rw + rh - std::clamp(cx - rx, 0.0, rw), time, falloff);
-            if (cx >= straightLeft && cx <= straightRight) {
-                if (botOutMin <= maxGy) {
-                    const double stepDecay = std::exp(-cell * colWave.invF);
-                    double cy = (static_cast<double>(botOutMin) + 0.5) * cell;
-                    double d = cy - rBottom;
-                    double decay = std::exp(-d * colWave.invF);
-                    for (int gy = botOutMin; gy <= maxGy && d <= 14.5; ++gy) {
-                        testStraight(gx, gy, cx, cy, d, decay, colWave);
-                        cy += cell;
+            if (straightMinGy <= straightMaxGy && rightOutMin <= maxGx) {
+                WaveStepper stepper;
+                const double cy0 = (static_cast<double>(straightMinGy) + 0.5) * cell;
+                stepper.init(rw + (cy0 - ry), cell, time, falloff);
+                const double cx0 = (static_cast<double>(rightOutMin) + 0.5) * cell;
+                const double d0 = cx0 - rRight;
+                const bool halfCell = std::abs(d0 - 0.5 * cell) < 1e-9;
+                double r2Row =
+                    fract(static_cast<double>(rightOutMin) * kR2X + static_cast<double>(straightMinGy) * kR2Y);
+                for (int gy = straightMinGy; gy <= straightMaxGy; ++gy) {
+                    const double cy = (static_cast<double>(gy) + 0.5) * cell;
+                    const auto rightWave = stepper.eval();
+                    const double stepDecay = fastExpSmall(-cell * rightWave.invF);
+                    double cx = cx0;
+                    double d = d0;
+                    double decay = halfCell ? std::sqrt(stepDecay) : fastExpSmall(-d0 * rightWave.invF);
+                    double r2 = r2Row;
+                    for (int gx = rightOutMin; gx <= maxGx && d <= 14.5; ++gx) {
+                        const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                        const double tone = rightWave.amp * decay * edgeTaper;
+                        if (tone <= 0.03)
+                            break;
+                        if (tone > r2 * 0.94 + 0.03)
+                            emitDot(gx, gy, cx, cy, rightWave.s);
+                        cx += cell;
                         d += cell;
                         decay *= stepDecay;
+                        r2 += kR2X;
+                        if (r2 >= 1.0)
+                            r2 -= 1.0;
                     }
+                    stepper.advance();
+                    r2Row += kR2Y;
+                    if (r2Row >= 1.0)
+                        r2Row -= 1.0;
                 }
-            } else {
-                for (int gy = botStart; gy <= maxGy; ++gy) {
-                    const double cy = (static_cast<double>(gy) + 0.5) * cell;
-                    if (cy >= rBottom)
-                        testWithWave(gx, gy, cx, cy, colWave);
+            }
+
+            const int rightCornerBotStart = std::max(rightCornerTopEnd + 1, straightMaxGy + 1);
+            for (int gy = rightCornerBotStart; gy <= innerMaxGy; ++gy) {
+                const double cy = (static_cast<double>(gy) + 0.5) * cell;
+                const auto rightWave = evalWave(rw + std::clamp(cy - ry, 0.0, rh), time, falloff);
+                for (int gx = rightStart; gx <= maxGx; ++gx) {
+                    const double cx = (static_cast<double>(gx) + 0.5) * cell;
+                    if (cx >= rRight)
+                        testWithWave(gx, gy, cx, cy, rightWave);
                     else
                         testExact(gx, gy, cx, cy);
                 }
             }
         }
 
+        // 3. Bottom band (right -> left)
+        const int botCornerRightMin = std::max(minGx, straightMaxGx + 1);
+        for (int gx = maxGx; gx >= botCornerRightMin; --gx) {
+            const double cx = (static_cast<double>(gx) + 0.5) * cell;
+            const auto colWave = evalWave(2.0 * rw + rh - std::clamp(cx - rx, 0.0, rw), time, falloff);
+            for (int gy = botStart; gy <= maxGy; ++gy) {
+                const double cy = (static_cast<double>(gy) + 0.5) * cell;
+                if (cy >= rBottom)
+                    testWithWave(gx, gy, cx, cy, colWave);
+                else
+                    testExact(gx, gy, cx, cy);
+            }
+        }
+
+        if (straightMinGx <= straightMaxGx && botOutMin <= maxGy) {
+            WaveStepper stepper;
+            const double cx0 = (static_cast<double>(straightMaxGx) + 0.5) * cell;
+            stepper.init(2.0 * rw + rh - (cx0 - rx), cell, time, falloff);
+            const double cy0 = (static_cast<double>(botOutMin) + 0.5) * cell;
+            const double d0 = cy0 - rBottom;
+            const bool halfCell = std::abs(d0 - 0.5 * cell) < 1e-9;
+            double r2Col = fract(static_cast<double>(straightMaxGx) * kR2X + static_cast<double>(botOutMin) * kR2Y);
+            for (int gx = straightMaxGx; gx >= straightMinGx; --gx) {
+                const double cx = (static_cast<double>(gx) + 0.5) * cell;
+                const auto colWave = stepper.eval();
+                const double stepDecay = fastExpSmall(-cell * colWave.invF);
+                double cy = cy0;
+                double d = d0;
+                double decay = halfCell ? std::sqrt(stepDecay) : fastExpSmall(-d0 * colWave.invF);
+                double r2 = r2Col;
+                for (int gy = botOutMin; gy <= maxGy && d <= 14.5; ++gy) {
+                    const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                    const double tone = colWave.amp * decay * edgeTaper;
+                    if (tone <= 0.03)
+                        break;
+                    if (tone > r2 * 0.94 + 0.03)
+                        emitDot(gx, gy, cx, cy, colWave.s);
+                    cy += cell;
+                    d += cell;
+                    decay *= stepDecay;
+                    r2 += kR2Y;
+                    if (r2 >= 1.0)
+                        r2 -= 1.0;
+                }
+                stepper.advance();
+                r2Col -= kR2X;
+                if (r2Col < 0.0)
+                    r2Col += 1.0;
+            }
+        }
+
+        const int botCornerLeftMax = std::min(botCornerRightMin - 1, straightMinGx - 1);
+        for (int gx = botCornerLeftMax; gx >= minGx; --gx) {
+            const double cx = (static_cast<double>(gx) + 0.5) * cell;
+            const auto colWave = evalWave(2.0 * rw + rh - std::clamp(cx - rx, 0.0, rw), time, falloff);
+            for (int gy = botStart; gy <= maxGy; ++gy) {
+                const double cy = (static_cast<double>(gy) + 0.5) * cell;
+                if (cy >= rBottom)
+                    testWithWave(gx, gy, cx, cy, colWave);
+                else
+                    testExact(gx, gy, cx, cy);
+            }
+        }
+
         // 4. Left band (bottom -> top)
         if (minGx <= leftEnd) {
-            for (int gy = innerMaxGy; gy >= innerMinGy; --gy) {
+            const int leftCornerBotMin = std::max(innerMinGy, straightMaxGy + 1);
+            for (int gy = innerMaxGy; gy >= leftCornerBotMin; --gy) {
                 const double cy = (static_cast<double>(gy) + 0.5) * cell;
                 const auto leftWave = evalWave(2.0 * (rw + rh) - std::clamp(cy - ry, 0.0, rh), time, falloff);
-                if (cy >= straightTop && cy <= straightBottom) {
-                    if (leftOutMax >= minGx) {
-                        const double stepDecay = std::exp(-cell * leftWave.invF);
-                        double cx = (static_cast<double>(leftOutMax) + 0.5) * cell;
-                        double d = rx - cx;
-                        double decay = std::exp(-d * leftWave.invF);
-                        for (int gx = leftOutMax; gx >= minGx && d <= 14.5; --gx) {
-                            testStraight(gx, gy, cx, cy, d, decay, leftWave);
-                            cx -= cell;
-                            d += cell;
-                            decay *= stepDecay;
-                        }
+                for (int gx = minGx; gx <= leftEnd; ++gx) {
+                    const double cx = (static_cast<double>(gx) + 0.5) * cell;
+                    if (cx <= rx)
+                        testWithWave(gx, gy, cx, cy, leftWave);
+                    else
+                        testExact(gx, gy, cx, cy);
+                }
+            }
+
+            if (straightMinGy <= straightMaxGy && leftOutMax >= minGx) {
+                WaveStepper stepper;
+                const double cy0 = (static_cast<double>(straightMaxGy) + 0.5) * cell;
+                stepper.init(2.0 * (rw + rh) - (cy0 - ry), cell, time, falloff);
+                const double cx0 = (static_cast<double>(leftOutMax) + 0.5) * cell;
+                const double d0 = rx - cx0;
+                const bool halfCell = std::abs(d0 - 0.5 * cell) < 1e-9;
+                double r2Row =
+                    fract(static_cast<double>(leftOutMax) * kR2X + static_cast<double>(straightMaxGy) * kR2Y);
+                for (int gy = straightMaxGy; gy >= straightMinGy; --gy) {
+                    const double cy = (static_cast<double>(gy) + 0.5) * cell;
+                    const auto leftWave = stepper.eval();
+                    const double stepDecay = fastExpSmall(-cell * leftWave.invF);
+                    double cx = cx0;
+                    double d = d0;
+                    double decay = halfCell ? std::sqrt(stepDecay) : fastExpSmall(-d0 * leftWave.invF);
+                    double r2 = r2Row;
+                    for (int gx = leftOutMax; gx >= minGx && d <= 14.5; --gx) {
+                        const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                        const double tone = leftWave.amp * decay * edgeTaper;
+                        if (tone <= 0.03)
+                            break;
+                        if (tone > r2 * 0.94 + 0.03)
+                            emitDot(gx, gy, cx, cy, leftWave.s);
+                        cx -= cell;
+                        d += cell;
+                        decay *= stepDecay;
+                        r2 -= kR2X;
+                        if (r2 < 0.0)
+                            r2 += 1.0;
                     }
-                } else {
-                    for (int gx = minGx; gx <= leftEnd; ++gx) {
-                        const double cx = (static_cast<double>(gx) + 0.5) * cell;
-                        if (cx <= rx)
-                            testWithWave(gx, gy, cx, cy, leftWave);
-                        else
-                            testExact(gx, gy, cx, cy);
-                    }
+                    stepper.advance();
+                    r2Row -= kR2Y;
+                    if (r2Row < 0.0)
+                        r2Row += 1.0;
+                }
+            }
+
+            const int leftCornerTopMax = std::min(leftCornerBotMin - 1, straightMinGy - 1);
+            for (int gy = leftCornerTopMax; gy >= innerMinGy; --gy) {
+                const double cy = (static_cast<double>(gy) + 0.5) * cell;
+                const auto leftWave = evalWave(2.0 * (rw + rh) - std::clamp(cy - ry, 0.0, rh), time, falloff);
+                for (int gx = minGx; gx <= leftEnd; ++gx) {
+                    const double cx = (static_cast<double>(gx) + 0.5) * cell;
+                    if (cx <= rx)
+                        testWithWave(gx, gy, cx, cy, leftWave);
+                    else
+                        testExact(gx, gy, cx, cy);
                 }
             }
         }
     }
+}
+
+void FocusGlowParticles::buildRingPointCells(
+    float viewW, float viewH, std::vector<RingPointVertex>& out) const {
+    out.clear();
+    const double rw = m_stripRect.width();
+    const double rh = m_stripRect.height();
+    if (rw <= 0.0 || rh <= 0.0 || viewW <= 0.0f || viewH <= 0.0f)
+        return;
+
+    const double rx = m_stripRect.x();
+    const double ry = m_stripRect.y();
+    const double rRight = rx + rw;
+    const double rBottom = ry + rh;
+    const double hw = rw * 0.5;
+    const double hh = rh * 0.5;
+    const double rcx = rx + hw;
+    const double rcy = ry + hh;
+
+    const double cell = std::max(m_cell, 1.0);
+    const double reach = std::max(m_reach, cell);
+    const double corner = m_corner;
+    const double falloff = std::max(m_falloff, 1.0);
+    const double invFMax = 1.0 / (falloff * 1.241);
+
+    const double clipL = std::max(rx - reach, 0.0);
+    const double clipT = std::max(ry - reach, 0.0);
+    const double clipR = std::min(rRight + reach, static_cast<double>(viewW));
+    const double clipB = std::min(rBottom + reach, static_cast<double>(viewH));
+    if (clipL >= clipR || clipT >= clipB)
+        return;
+
+    const int minGx = static_cast<int>(std::ceil((clipL - 0.5) / cell));
+    const int maxGx = static_cast<int>(std::floor((clipR - 0.5) / cell));
+    const int minGy = static_cast<int>(std::ceil((clipT - 0.5) / cell));
+    const int maxGy = static_cast<int>(std::floor((clipB - 0.5) / cell));
+    if (minGx > maxGx || minGy > maxGy)
+        return;
+
+    const int innerMinGx = static_cast<int>(std::floor((rx + corner) / cell)) + 1;
+    const int innerMaxGx = static_cast<int>(std::floor((rRight - corner) / cell)) - 1;
+    const int innerMinGy = static_cast<int>(std::floor((ry + corner) / cell)) + 1;
+    const int innerMaxGy = static_cast<int>(std::floor((rBottom - corner) / cell)) - 1;
+
+    const auto est = static_cast<size_t>(2.0 * (rw + rh) / cell * 2.4) + 256;
+    if (out.capacity() < est)
+        out.reserve(est);
+
+    auto testCell = [&](int gx, int gy) {
+        const double px = static_cast<double>(gx) * cell + 0.5;
+        const double py = static_cast<double>(gy) * cell + 0.5;
+        const double cx = (static_cast<double>(gx) + 0.5) * cell;
+        const double cy = (static_cast<double>(gy) + 0.5) * cell;
+        const double d = outsideSdf(cx - rcx, cy - rcy, hw, hh, corner);
+        if (d < 0.0 || d > 14.5)
+            return;
+        const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+        if (edgeTaper <= 0.03)
+            return;
+        const double order = fract(static_cast<double>(gx) * kR2X + static_cast<double>(gy) * kR2Y) * 0.94 + 0.03;
+        // Prune ~70% of cells that can never exceed `order` at any time t for gain <= 1.0
+        if (edgeTaper <= order || std::exp(-d * invFMax) * edgeTaper <= order)
+            return;
+        const double s = alongPerimeter(cx - rx, cy - ry, rw, rh);
+        out.push_back(RingPointVertex{
+            static_cast<float>(px),
+            static_cast<float>(py),
+            static_cast<float>(s),
+            static_cast<float>(d),
+            static_cast<float>(edgeTaper),
+            static_cast<float>(order),
+        });
+    };
+
+    const bool hasVertMid = (innerMinGy <= innerMaxGy && innerMinGx <= innerMaxGx);
+    if (!hasVertMid || corner < 0.0) {
+        for (int gy = minGy; gy <= maxGy; ++gy) {
+            for (int gx = minGx; gx <= maxGx; ++gx)
+                testCell(gx, gy);
+        }
+        return;
+    }
+
+    const int topEnd = std::min(maxGy, innerMinGy - 1);
+    const int botStart = std::max(minGy, innerMaxGy + 1);
+    const int leftEnd = std::min(maxGx, innerMinGx - 1);
+    const int rightStart = std::max(minGx, innerMaxGx + 1);
+
+    const double straightLeft = rx + corner;
+    const double straightRight = rRight - corner;
+    int straightMinGx = std::max(minGx, static_cast<int>(std::ceil(straightLeft / cell - 0.5)));
+    while (straightMinGx <= maxGx && (static_cast<double>(straightMinGx) + 0.5) * cell < straightLeft)
+        ++straightMinGx;
+    int straightMaxGx = std::min(maxGx, static_cast<int>(std::floor(straightRight / cell - 0.5)));
+    while (straightMaxGx >= minGx && (static_cast<double>(straightMaxGx) + 0.5) * cell > straightRight)
+        --straightMaxGx;
+
+    int topOutMax = std::min(topEnd, static_cast<int>(std::floor(ry / cell - 0.5)));
+    while (topOutMax < topEnd &&
+           outsideSdf(0.0, (static_cast<double>(topOutMax + 1) + 0.5) * cell - rcy, hw, hh, corner) >= 0.0)
+        ++topOutMax;
+    while (topOutMax >= minGy &&
+           outsideSdf(0.0, (static_cast<double>(topOutMax) + 0.5) * cell - rcy, hw, hh, corner) < 0.0)
+        --topOutMax;
+
+    int botOutMin = std::max(botStart, static_cast<int>(std::ceil(rBottom / cell - 0.5)));
+    while (botOutMin > botStart &&
+           outsideSdf(0.0, (static_cast<double>(botOutMin - 1) + 0.5) * cell - rcy, hw, hh, corner) >= 0.0)
+        --botOutMin;
+    while (botOutMin <= maxGy &&
+           outsideSdf(0.0, (static_cast<double>(botOutMin) + 0.5) * cell - rcy, hw, hh, corner) < 0.0)
+        ++botOutMin;
+
+    int leftOutMax = std::min(leftEnd, static_cast<int>(std::floor(rx / cell - 0.5)));
+    while (leftOutMax < leftEnd &&
+           outsideSdf((static_cast<double>(leftOutMax + 1) + 0.5) * cell - rcx, 0.0, hw, hh, corner) >= 0.0)
+        ++leftOutMax;
+    while (leftOutMax >= minGx &&
+           outsideSdf((static_cast<double>(leftOutMax) + 0.5) * cell - rcx, 0.0, hw, hh, corner) < 0.0)
+        --leftOutMax;
+
+    int rightOutMin = std::max(rightStart, static_cast<int>(std::ceil(rRight / cell - 0.5)));
+    while (rightOutMin > rightStart &&
+           outsideSdf((static_cast<double>(rightOutMin - 1) + 0.5) * cell - rcx, 0.0, hw, hh, corner) >= 0.0)
+        --rightOutMin;
+    while (rightOutMin <= maxGx &&
+           outsideSdf((static_cast<double>(rightOutMin) + 0.5) * cell - rcx, 0.0, hw, hh, corner) < 0.0)
+        ++rightOutMin;
+
+    const double stepDecay = std::exp(-cell * invFMax);
+    constexpr double kInv094 = 1.0 / 0.94;
+    const int topCornerLeftEnd = std::min(maxGx, straightMinGx - 1);
+    const int topCornerRightStart = std::max(topCornerLeftEnd + 1, straightMaxGx + 1);
+
+    // 1. Top band: exact SDF on rounded corners, hoisted per-row geometric decay + incremental R2 on straight span
+    for (int gy = minGy; gy <= topEnd; ++gy) {
+        for (int gx = minGx; gx <= topCornerLeftEnd; ++gx)
+            testCell(gx, gy);
+        for (int gx = topCornerRightStart; gx <= maxGx; ++gx)
+            testCell(gx, gy);
+    }
+
+    if (straightMinGx <= straightMaxGx && topOutMax >= minGy) {
+        const double d0 = ry - (static_cast<double>(topOutMax) + 0.5) * cell;
+        if (d0 <= 14.5) {
+            double d = d0;
+            double decay = std::exp(-d0 * invFMax);
+            double r2Start = fract(static_cast<double>(straightMinGx) * kR2X + static_cast<double>(topOutMax) * kR2Y);
+            const double px0 = static_cast<double>(straightMinGx) * cell + 0.5;
+            const double s0 = (static_cast<double>(straightMinGx) + 0.5) * cell - rx;
+            for (int gy = topOutMax; gy >= minGy && d <= 14.5; --gy) {
+                const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                const double maxTone = decay * edgeTaper;
+                if (maxTone <= 0.03)
+                    break;
+                const double r2Thresh = (maxTone - 0.03) * kInv094;
+                const float pyF = static_cast<float>(static_cast<double>(gy) * cell + 0.5);
+                const float dF = static_cast<float>(d);
+                const float edgeTaperF = static_cast<float>(edgeTaper);
+                double px = px0;
+                double s = s0;
+                double r2 = r2Start;
+                for (int gx = straightMinGx; gx <= straightMaxGx; ++gx) {
+                    if (r2 < r2Thresh) {
+                        out.push_back(RingPointVertex{
+                            static_cast<float>(px),
+                            pyF,
+                            static_cast<float>(s),
+                            dF,
+                            edgeTaperF,
+                            static_cast<float>(r2 * 0.94 + 0.03),
+                        });
+                    }
+                    px += cell;
+                    s += cell;
+                    r2 += kR2X;
+                    if (r2 >= 1.0)
+                        r2 -= 1.0;
+                }
+                d += cell;
+                decay *= stepDecay;
+                r2Start -= kR2Y;
+                if (r2Start < 0.0)
+                    r2Start += 1.0;
+            }
+        }
+    }
+
+    // 2. Left & right vertical bands (strictly between straightTop and straightBottom -> pure straight columns)
+    const int midStartY = std::max(minGy, innerMinGy);
+    const int midEndY = std::min(maxGy, innerMaxGy);
+    if (midStartY <= midEndY) {
+        const double py0 = static_cast<double>(midStartY) * cell + 0.5;
+        const double cy0 = (static_cast<double>(midStartY) + 0.5) * cell;
+
+        if (leftOutMax >= minGx) {
+            const double d0 = rx - (static_cast<double>(leftOutMax) + 0.5) * cell;
+            if (d0 <= 14.5) {
+                double d = d0;
+                double decay = std::exp(-d0 * invFMax);
+                double r2Start = fract(static_cast<double>(leftOutMax) * kR2X + static_cast<double>(midStartY) * kR2Y);
+                const double s0 = 2.0 * (rw + rh) - (cy0 - ry);
+                for (int gx = leftOutMax; gx >= minGx && d <= 14.5; --gx) {
+                    const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                    const double maxTone = decay * edgeTaper;
+                    if (maxTone <= 0.03)
+                        break;
+                    const double r2Thresh = (maxTone - 0.03) * kInv094;
+                    const float pxF = static_cast<float>(static_cast<double>(gx) * cell + 0.5);
+                    const float dF = static_cast<float>(d);
+                    const float edgeTaperF = static_cast<float>(edgeTaper);
+                    double py = py0;
+                    double s = s0;
+                    double r2 = r2Start;
+                    for (int gy = midStartY; gy <= midEndY; ++gy) {
+                        if (r2 < r2Thresh) {
+                            out.push_back(RingPointVertex{
+                                pxF,
+                                static_cast<float>(py),
+                                static_cast<float>(s),
+                                dF,
+                                edgeTaperF,
+                                static_cast<float>(r2 * 0.94 + 0.03),
+                            });
+                        }
+                        py += cell;
+                        s -= cell;
+                        r2 += kR2Y;
+                        if (r2 >= 1.0)
+                            r2 -= 1.0;
+                    }
+                    d += cell;
+                    decay *= stepDecay;
+                    r2Start -= kR2X;
+                    if (r2Start < 0.0)
+                        r2Start += 1.0;
+                }
+            }
+        }
+
+        if (rightOutMin <= maxGx) {
+            const double d0 = (static_cast<double>(rightOutMin) + 0.5) * cell - rRight;
+            if (d0 <= 14.5) {
+                double d = d0;
+                double decay = std::exp(-d0 * invFMax);
+                double r2Start = fract(static_cast<double>(rightOutMin) * kR2X + static_cast<double>(midStartY) * kR2Y);
+                const double s0 = rw + (cy0 - ry);
+                for (int gx = rightOutMin; gx <= maxGx && d <= 14.5; ++gx) {
+                    const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                    const double maxTone = decay * edgeTaper;
+                    if (maxTone <= 0.03)
+                        break;
+                    const double r2Thresh = (maxTone - 0.03) * kInv094;
+                    const float pxF = static_cast<float>(static_cast<double>(gx) * cell + 0.5);
+                    const float dF = static_cast<float>(d);
+                    const float edgeTaperF = static_cast<float>(edgeTaper);
+                    double py = py0;
+                    double s = s0;
+                    double r2 = r2Start;
+                    for (int gy = midStartY; gy <= midEndY; ++gy) {
+                        if (r2 < r2Thresh) {
+                            out.push_back(RingPointVertex{
+                                pxF,
+                                static_cast<float>(py),
+                                static_cast<float>(s),
+                                dF,
+                                edgeTaperF,
+                                static_cast<float>(r2 * 0.94 + 0.03),
+                            });
+                        }
+                        py += cell;
+                        s += cell;
+                        r2 += kR2Y;
+                        if (r2 >= 1.0)
+                            r2 -= 1.0;
+                    }
+                    d += cell;
+                    decay *= stepDecay;
+                    r2Start += kR2X;
+                    if (r2Start >= 1.0)
+                        r2Start -= 1.0;
+                }
+            }
+        }
+    }
+
+    // 3. Bottom band: exact SDF on rounded corners, hoisted per-row geometric decay + incremental R2 on straight span
+    for (int gy = botStart; gy <= maxGy; ++gy) {
+        for (int gx = minGx; gx <= topCornerLeftEnd; ++gx)
+            testCell(gx, gy);
+        for (int gx = topCornerRightStart; gx <= maxGx; ++gx)
+            testCell(gx, gy);
+    }
+
+    if (straightMinGx <= straightMaxGx && botOutMin <= maxGy) {
+        const double d0 = (static_cast<double>(botOutMin) + 0.5) * cell - rBottom;
+        if (d0 <= 14.5) {
+            double d = d0;
+            double decay = std::exp(-d0 * invFMax);
+            double r2Start = fract(static_cast<double>(straightMinGx) * kR2X + static_cast<double>(botOutMin) * kR2Y);
+            const double px0 = static_cast<double>(straightMinGx) * cell + 0.5;
+            const double s0 = 2.0 * rw + rh - ((static_cast<double>(straightMinGx) + 0.5) * cell - rx);
+            for (int gy = botOutMin; gy <= maxGy && d <= 14.5; ++gy) {
+                const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                const double maxTone = decay * edgeTaper;
+                if (maxTone <= 0.03)
+                    break;
+                const double r2Thresh = (maxTone - 0.03) * kInv094;
+                const float pyF = static_cast<float>(static_cast<double>(gy) * cell + 0.5);
+                const float dF = static_cast<float>(d);
+                const float edgeTaperF = static_cast<float>(edgeTaper);
+                double px = px0;
+                double s = s0;
+                double r2 = r2Start;
+                for (int gx = straightMinGx; gx <= straightMaxGx; ++gx) {
+                    if (r2 < r2Thresh) {
+                        out.push_back(RingPointVertex{
+                            static_cast<float>(px),
+                            pyF,
+                            static_cast<float>(s),
+                            dF,
+                            edgeTaperF,
+                            static_cast<float>(r2 * 0.94 + 0.03),
+                        });
+                    }
+                    px += cell;
+                    s -= cell;
+                    r2 += kR2X;
+                    if (r2 >= 1.0)
+                        r2 -= 1.0;
+                }
+                d += cell;
+                decay *= stepDecay;
+                r2Start += kR2Y;
+                if (r2Start >= 1.0)
+                    r2Start -= 1.0;
+            }
+        }
+    }
+}
+
+void FocusGlowParticles::prepareRingPointCells() {
+    if (!m_ringPointsCellsDirty)
+        return;
+    if (m_active || m_gain <= 0.0 || m_gain > 1.0 || m_dotSize > 1.0 || m_ringSettledTicks < 2)
+        return;
+    const float viewW = static_cast<float>(width());
+    const float viewH = static_cast<float>(height());
+    if (m_stripRect.width() <= 0.0 || m_stripRect.height() <= 0.0 || viewW <= 0.0f || viewH <= 0.0f)
+        return;
+    buildRingPointCells(viewW, viewH, m_ringPointCells);
+    m_ringPointsCellsDirty = false;
+    m_ringPointsUploadDirty = true;
+}
+
+void FocusGlowParticles::buildFlightVertices() {
+    const size_t count = m_particles.size();
+    m_flightVertices.resize(count);
+    auto* const out = m_flightVertices.data();
+    const auto* const pData = m_particles.data();
+    const bool hasExtras = m_hasCarry || m_hasScroll;
+
+    if (!hasExtras) {
+        for (size_t i = 0; i < count; ++i) {
+            const auto& p = pData[i];
+            out[i] = FlightVertex{
+                p.startX,
+                p.startY,
+                p.dx,
+                p.dy,
+                p.arcOffsetX,
+                p.arcOffsetY,
+                p.delay,
+                p.invDuration,
+                static_cast<float>(p.fadeMode),
+                0.0f,
+                0.0f,
+                0.0f,
+                0.0f,
+            };
+        }
+    } else {
+        const auto* const exData = m_extras.data();
+        for (size_t i = 0; i < count; ++i) {
+            const auto& p = pData[i];
+            const auto& ex = exData[i];
+            out[i] = FlightVertex{
+                p.startX,
+                p.startY,
+                p.dx,
+                p.dy,
+                p.arcOffsetX,
+                p.arcOffsetY,
+                p.delay,
+                p.invDuration,
+                static_cast<float>(p.fadeMode),
+                ex.initCarryVx,
+                ex.initCarryVy,
+                ex.scrollVecX,
+                ex.scrollVecY,
+            };
+        }
+    }
+
+    m_flightVerticesDirty = false;
+    m_flightUploadDirty = true;
+}
+
+void FocusGlowParticles::stageParticlesAt(float elapsedF) {
+    const size_t count = m_particles.size();
+    if (count == 0) {
+        m_stagedDots.clear();
+        m_stageDirty = false;
+        return;
+    }
+
+    const float viewW = static_cast<float>(width());
+    const float viewH = static_cast<float>(height());
+    const float sz = static_cast<float>(m_dotSize);
+    const bool clipView = viewW > 0.0f && viewH > 0.0f;
+    const float pointOff = sz <= 1.0f ? 0.5f : 0.0f;
+
+    m_stagedDots.resize(count);
+    auto* const outBase = m_stagedDots.data();
+    auto* out = outBase;
+
+    const auto* const pData = m_particles.data();
+    const bool hasCarry = m_hasCarry;
+    const bool hasScroll = m_hasScroll;
+    constexpr float kFadeInPreRate = 1.0f / 0.05f;
+    constexpr float kFadeInActRate = 1.0f / 0.07f;
+
+    auto evalAlpha = [&](const Particle& p, float u) -> float {
+        if (p.fadeMode == FadeNone)
+            return 1.0f;
+        if (p.fadeMode == FadeIn) {
+            const float preT = std::min(elapsedF, p.delay);
+            const float postT = std::max(0.0f, elapsedF - p.delay);
+            return std::min(1.0f, preT * kFadeInPreRate + postT * kFadeInActRate);
+        }
+        return std::max(0.0f, 1.0f - u * 1.8f);
+    };
+
+    if (!hasCarry && !hasScroll) {
+        // Hot branchless read-only path: zero writes to m_particles; u=0 yields exact (startX, startY)
+        for (size_t i = 0; i < count; ++i) {
+            const auto& p = pData[i];
+            const float u = std::clamp((elapsedF - p.delay) * p.invDuration, 0.0f, 1.0f);
+            const float inv = 1.0f - u;
+            const float inv2 = inv * inv;
+            const float ease = 1.0f - inv2 * inv2 * inv;
+            const float spatialEnv = fastSinPi(ease);
+
+            const float x = p.startX + p.dx * ease + p.arcOffsetX * spatialEnv;
+            const float y = p.startY + p.dy * ease + p.arcOffsetY * spatialEnv;
+            const float alpha = evalAlpha(p, u);
+
+            if (alpha > 0.01f && (!clipView || (x + sz >= 0.0f && y + sz >= 0.0f && x <= viewW && y <= viewH))) {
+                *out++ = DotVertex{ fastFloor(x) + pointOff, fastFloor(y) + pointOff, alpha };
+            }
+        }
+    } else {
+        const auto* const exData = m_extras.data();
+        for (size_t i = 0; i < count; ++i) {
+            const auto& p = pData[i];
+            const float u = std::clamp((elapsedF - p.delay) * p.invDuration, 0.0f, 1.0f);
+            const float inv = 1.0f - u;
+            const float inv2 = inv * inv;
+            const float ease = 1.0f - inv2 * inv2 * inv;
+            const float spatialEnv = fastSinPi(ease);
+
+            float x = p.startX + p.dx * ease + p.arcOffsetX * spatialEnv;
+            float y = p.startY + p.dy * ease + p.arcOffsetY * spatialEnv;
+
+            const auto& ex = exData[i];
+            if (hasCarry) {
+                const float mEnv = u * inv2 * 0.07f;
+                x += ex.initCarryVx * mEnv;
+                y += ex.initCarryVy * mEnv;
+            }
+            if (hasScroll) {
+                const float sEnv = fastSinPi(std::sqrt(u));
+                x += ex.scrollVecX * sEnv;
+                y += ex.scrollVecY * sEnv;
+            }
+
+            const float alpha = evalAlpha(p, u);
+            if (alpha > 0.01f && (!clipView || (x + sz >= 0.0f && y + sz >= 0.0f && x <= viewW && y <= viewH))) {
+                *out++ = DotVertex{ fastFloor(x) + pointOff, fastFloor(y) + pointOff, alpha };
+            }
+        }
+    }
+
+    m_stagedDots.resize(static_cast<size_t>(out - outBase));
+    m_stageDirty = false;
 }
 
 void FocusGlowParticles::startTransition(
@@ -557,13 +1584,13 @@ void FocusGlowParticles::startTransition(
     setTargetTime(targetT);
 
     sampleRingCells(toRect, targetT, m_targetDots);
-    if (m_targetDots.isEmpty()) {
+    if (m_targetDots.empty()) {
         clear();
         return;
     }
 
-    // Sort target dots clockwise around the destination perimeter (already ~99% sorted by clockwise band scan)
-    std::sort(m_targetDots.begin(), m_targetDots.end(), [](const SampledDot& a, const SampledDot& b) {
+    // Target dots are ~99% pre-sorted by clockwise band scan -> O(N) insertion sort
+    insertionSort(m_targetDots, [](const SampledDot& a, const SampledDot& b) {
         return a.u < b.u;
     });
 
@@ -578,26 +1605,85 @@ void FocusGlowParticles::startTransition(
     m_sources.clear();
     const double toPerim = std::max(2.0 * (toRect.width() + toRect.height()), 1.0);
     const double invToPerim = 1.0 / toPerim;
+    bool hasCarry = false;
+    bool redirected = false;
 
-    if (m_active && !m_particles.isEmpty()) {
+    if (m_active && !m_particles.empty()) {
+        redirected = true;
         if (m_sources.capacity() < m_particles.size())
             m_sources.reserve(m_particles.size());
+        const double invToW = 1.0 / toRect.width();
         const double invToH = 1.0 / toRect.height();
-        for (const auto& p : std::as_const(m_particles)) {
-            if (p.fadingOut && p.alpha < 0.15f)
+        const float tNow = static_cast<float>(m_elapsed);
+        const float dtSample = std::min(tNow, 0.008f);
+        const float tPrev = tNow - dtSample;
+        const float invDt = dtSample > 0.0005f ? (1.0f / dtSample) : 0.0f;
+        const bool prevCarry = m_hasCarry;
+        const bool prevScroll = m_hasScroll;
+
+        auto evalPosAt = [&](size_t idx, float t, float& outX, float& outY, float& outU) {
+            const auto& p = m_particles[idx];
+            const float u = std::clamp((t - p.delay) * p.invDuration, 0.0f, 1.0f);
+            outU = u;
+            const float inv = 1.0f - u;
+            const float inv2 = inv * inv;
+            const float ease = 1.0f - inv2 * inv2 * inv;
+            const float spatialEnv = fastSinPi(ease);
+            float x = p.startX + p.dx * ease + p.arcOffsetX * spatialEnv;
+            float y = p.startY + p.dy * ease + p.arcOffsetY * spatialEnv;
+            if (prevCarry || prevScroll) {
+                const auto& ex = m_extras[idx];
+                if (prevCarry) {
+                    const float mEnv = u * inv2 * 0.07f;
+                    x += ex.initCarryVx * mEnv;
+                    y += ex.initCarryVy * mEnv;
+                }
+                if (prevScroll) {
+                    const float sEnv = fastSinPi(std::sqrt(u));
+                    x += ex.scrollVecX * sEnv;
+                    y += ex.scrollVecY * sEnv;
+                }
+            }
+            outX = x;
+            outY = y;
+        };
+
+        for (size_t i = 0; i < m_particles.size(); ++i) {
+            float curX = 0.0f;
+            float curY = 0.0f;
+            float curU = 0.0f;
+            evalPosAt(i, tNow, curX, curY, curU);
+            if (m_particles[i].fadeMode == FadeOut && (1.0f - curU * 1.8f) < 0.15f)
                 continue;
-            const double px = static_cast<double>(p.x);
-            const double py = static_cast<double>(p.y);
+
+            float vx = 0.0f;
+            float vy = 0.0f;
+            if (invDt > 0.0f) {
+                float prevX = 0.0f;
+                float prevY = 0.0f;
+                float prevU = 0.0f;
+                evalPosAt(i, tPrev, prevX, prevY, prevU);
+                vx = std::clamp((curX - prevX) * invDt, -1800.0f, 1800.0f);
+                vy = std::clamp((curY - prevY) * invDt, -1800.0f, 1800.0f);
+                if (std::abs(vx) > 0.01f || std::abs(vy) > 0.01f)
+                    hasCarry = true;
+            }
+
+            const double px = static_cast<double>(curX);
+            const double py = static_cast<double>(curY);
             const double s = alongPerimeter(px - toRect.x(), py - toRect.y(), toRect.width(), toRect.height());
+            const float nx = static_cast<float>(std::clamp((px - toRect.x()) * invToW, 0.0, 1.0));
             const float ny = static_cast<float>(std::clamp((py - toRect.y()) * invToH, 0.0, 1.0));
+            const float edgeMidX = 1.0f - std::abs(2.0f * nx - 1.0f);
+            const float edgeMidY = 1.0f - std::abs(2.0f * ny - 1.0f);
             m_sources.push_back(SourceEntry{
-                p.x, p.y, p.carryVx, p.carryVy, static_cast<float>(s * invToPerim), ny - 0.5f, p.edgeCenter });
+                curX, curY, vx, vy, static_cast<float>(s * invToPerim), ny - 0.5f, std::max(edgeMidX, edgeMidY) });
         }
     } else if (hasFrom) {
         sampleRingCells(fromRect, startT, m_fromDots);
         if (m_sources.capacity() < m_fromDots.size())
             m_sources.reserve(m_fromDots.size());
-        for (const auto& d : std::as_const(m_fromDots)) {
+        for (const auto& d : m_fromDots) {
             const double dnx = static_cast<double>(apartX ? (1.0f - d.nx) : d.nx);
             const double dny = static_cast<double>(apartY ? (1.0f - d.ny) : d.ny);
             const double mappedS =
@@ -610,14 +1696,26 @@ void FocusGlowParticles::startTransition(
         }
     }
 
-    if (m_sources.isEmpty()) {
+    if (m_sources.empty()) {
         clear();
         return;
     }
 
-    std::sort(m_sources.begin(), m_sources.end(), [](const SourceEntry& a, const SourceEntry& b) {
+    auto srcLess = [](const SourceEntry& a, const SourceEntry& b) {
         return a.mappedU < b.mappedU;
-    });
+    };
+    if (redirected) {
+        std::sort(m_sources.begin(), m_sources.end(), srcLess);
+    } else {
+        // Non-redirected sources come from clockwise band scan: mirror-reverse if 1 axis flipped, rotate at seam,
+        // then O(N) insertion sort
+        if (apartX != apartY)
+            std::reverse(m_sources.begin(), m_sources.end());
+        const auto minIt = std::min_element(m_sources.begin(), m_sources.end(), srcLess);
+        if (minIt != m_sources.begin())
+            std::rotate(m_sources.begin(), minIt, m_sources.end());
+        insertionSort(m_sources, srcLess);
+    }
 
     // Scroll impulse: when Hyprland's scrolling layout slides the old window out of the same slot, give the flock
     // a clean, cohesive sweeping arc in the scroll direction before curling onto the new window
@@ -634,6 +1732,12 @@ void FocusGlowParticles::startTransition(
         m_scrollMag = 0.0f;
     }
 
+    m_hasCarry = hasCarry;
+    m_hasScroll = m_scrollMag > 1.0f;
+    const bool needExtras = m_hasCarry || m_hasScroll;
+    const float perpX = m_hasScroll ? (-m_scrollKickY / m_scrollMag) : 0.0f;
+    const float perpY = m_hasScroll ? (m_scrollKickX / m_scrollMag) : 0.0f;
+
     // Measure distance range from sources to destination rect for crisp near-edge-first wavefront timing
     float maxDistToTarget = 1.0f;
     float maxTravel = 1.0f;
@@ -644,29 +1748,27 @@ void FocusGlowParticles::startTransition(
     const float toRight = static_cast<float>(toRect.right());
     const float toBottom = static_cast<float>(toRect.bottom());
     const float flowSeedF = static_cast<float>(m_flowSeed);
-    const float flowTimeF = flowSeedF * 0.3f;
+    const CurlField curlField(flowSeedF * 0.3f, flowSeedF);
+    const auto& lut = scatterLut();
 
-    const int maxCount = nTarget + (nSource > nTarget ? std::min(nSource - nTarget, 600) : 0);
+    const auto maxCount = static_cast<size_t>(nTarget + (nSource > nTarget ? std::min(nSource - nTarget, 600) : 0));
     m_nextParticles.clear();
+    m_nextExtras.clear();
     m_metrics.clear();
     if (m_nextParticles.capacity() < maxCount)
         m_nextParticles.reserve(maxCount);
+    if (needExtras && m_nextExtras.capacity() < maxCount)
+        m_nextExtras.reserve(maxCount);
     if (m_metrics.capacity() < maxCount)
         m_metrics.reserve(maxCount);
 
-    auto makeParticle = [&](const SourceEntry& src, const SampledDot& dst, int seedIdx, float radScale, bool fadingIn,
-                            bool fadingOut, float& outTravel) {
+    auto appendParticle = [&](const SourceEntry& src, const SampledDot& dst, int seedIdx, float radScale,
+                              uint32_t fadeMode, float& outTravel) {
         Particle p;
-        p.x = src.x;
-        p.y = src.y;
-        p.prevX = src.x;
-        p.prevY = src.y;
         p.startX = src.x;
         p.startY = src.y;
         p.dx = dst.x - src.x;
         p.dy = dst.y - src.y;
-        p.carryVx = std::clamp(src.vx, -1800.0f, 1800.0f);
-        p.carryVy = std::clamp(src.vy, -1800.0f, 1800.0f);
 
         // Precompute static midpoint curl + organic scatter offset once so advance() never runs sqrt/curl per frame
         const float travel = std::sqrt(p.dx * p.dx + p.dy * p.dy);
@@ -675,55 +1777,59 @@ void FocusGlowParticles::startTransition(
         const float scatterAmp = std::clamp(travel * 0.042f + m_scrollMag * 0.035f, 5.0f, 36.0f);
         float arcX = 0.0f;
         float arcY = 0.0f;
-        evalCurl(0.5f * (src.x + dst.x), 0.5f * (src.y + dst.y), flowTimeF, flowSeedF, arcX, arcY);
-        const float angle = hash01(seedIdx, 1) * static_cast<float>(2.0 * kPi);
+        curlField.eval(0.5f * (src.x + dst.x), 0.5f * (src.y + dst.y), arcX, arcY);
+        const auto [cAng, sAng] = lut[hashU32(seedIdx, 1) >> 24];
         const float rad = radScale > 0.0f ? (0.25f + 0.75f * hash01(seedIdx, 2)) : 1.0f;
-        float sAng = 0.0f;
-        float cAng = 0.0f;
-        sincosf(angle, &sAng, &cAng);
         const float rAmp = rad * scatterAmp;
         p.arcOffsetX = arcX * arcAmp + cAng * rAmp;
         p.arcOffsetY = arcY * arcAmp + sAng * rAmp;
+        p.fadeMode = fadeMode;
+        m_nextParticles.push_back(p);
 
-        p.scrollSpread = hash01(seedIdx, 3);
-        p.sideBias = src.sideBias;
-        p.edgeCenter = src.edgeCenter;
-        p.fadingIn = fadingIn;
-        p.fadingOut = fadingOut;
-        p.alpha = fadingIn ? 0.0f : 1.0f;
-        return p;
+        if (needExtras) {
+            ParticleExtras ex;
+            ex.initCarryVx = src.vx;
+            ex.initCarryVy = src.vy;
+            if (m_hasScroll) {
+                const float scrollReach = 0.80f + 0.35f * hash01(seedIdx, 3);
+                const float pinch = -src.sideBias * m_scrollMag * 0.28f;
+                ex.scrollVecX = m_scrollKickX * scrollReach + perpX * pinch;
+                ex.scrollVecY = m_scrollKickY * scrollReach + perpY * pinch;
+            }
+            m_nextExtras.push_back(ex);
+        }
     };
 
     // Pair every target dot with a source dot via monotone perimeter correspondence
     const int fadeInStride = nTarget > nSource ? std::max(1, nTarget / std::max(1, nTarget - nSource)) : 0;
+    const double srcPerTarget = nTarget > 1 ? static_cast<double>(nSource - 1) / static_cast<double>(nTarget - 1) : 0.0;
     for (int i = 0; i < nTarget; ++i) {
-        const int si =
-            (nTarget > 1) ? static_cast<int>(std::llround(static_cast<double>(i) * (nSource - 1) / (nTarget - 1))) : 0;
-        const auto& src = m_sources[std::clamp(si, 0, nSource - 1)];
-        const auto& dst = m_targetDots[i];
-        const bool fadingIn = fadeInStride > 0 && (i % fadeInStride) == 0;
+        const int si = static_cast<int>(static_cast<double>(i) * srcPerTarget + 0.5);
+        const auto& src = m_sources[static_cast<size_t>(std::clamp(si, 0, nSource - 1))];
+        const auto& dst = m_targetDots[static_cast<size_t>(i)];
+        const uint32_t fadeMode = (fadeInStride > 0 && (i % fadeInStride) == 0) ? FadeIn : FadeNone;
 
         float travel = 0.0f;
-        auto p = makeParticle(src, dst, i, 1.0f, fadingIn, false, travel);
+        appendParticle(src, dst, i, 1.0f, fadeMode, travel);
         const float dNear = distToRect(src.x, src.y, toLeft, toTop, toRight, toBottom);
         maxDistToTarget = std::max(maxDistToTarget, dNear);
         maxTravel = std::max(maxTravel, travel);
-        m_nextParticles.push_back(p);
-        m_metrics.push_back(ParticleMetrics{ travel, dNear });
+        m_metrics.push_back(ParticleMetrics{ travel, dNear, src.edgeCenter });
     }
 
     // Keep excess source dots briefly fading out as they begin moving so takeoff never drops dots abruptly
     if (nSource > nTarget) {
         const int excess = nSource - nTarget;
         const int step = std::max(1, nSource / excess);
-        for (int i = 0; i < nSource && m_nextParticles.size() < nTarget + std::min(excess, 600); i += step) {
-            const int ti = std::clamp(
-                static_cast<int>(std::llround(static_cast<double>(i) * (nTarget - 1) / std::max(1, nSource - 1))), 0,
-                nTarget - 1);
+        const auto cap = static_cast<size_t>(nTarget + std::min(excess, 600));
+        const double targetPerSrc = static_cast<double>(nTarget - 1) / static_cast<double>(std::max(1, nSource - 1));
+        for (int i = 0; i < nSource && m_nextParticles.size() < cap; i += step) {
+            const int ti = std::clamp(static_cast<int>(static_cast<double>(i) * targetPerSrc + 0.5), 0, nTarget - 1);
             float travel = 0.0f;
-            const auto& src = m_sources[i];
-            m_nextParticles.push_back(makeParticle(src, m_targetDots[ti], i + 4096, 0.0f, false, true, travel));
-            m_metrics.push_back(ParticleMetrics{ travel, distToRect(src.x, src.y, toLeft, toTop, toRight, toBottom) });
+            const auto& src = m_sources[static_cast<size_t>(i)];
+            appendParticle(src, m_targetDots[static_cast<size_t>(ti)], i + 4096, 0.0f, FadeOut, travel);
+            m_metrics.push_back(
+                ParticleMetrics{ travel, distToRect(src.x, src.y, toLeft, toTop, toRight, toBottom), src.edgeCenter });
         }
     }
 
@@ -735,7 +1841,7 @@ void FocusGlowParticles::startTransition(
     float minProj = 1e9f;
     float maxProj = -1e9f;
     if (scrollWave) {
-        for (const auto& p : std::as_const(m_nextParticles)) {
+        for (const auto& p : m_nextParticles) {
             const float proj = p.startX * scrollDirX + p.startY * scrollDirY;
             minProj = std::min(minProj, proj);
             maxProj = std::max(maxProj, proj);
@@ -749,10 +1855,12 @@ void FocusGlowParticles::startTransition(
     const bool useScrollProj = scrollWave && maxDistToTarget < 120.0f;
 
     m_maxEnd = 0.0;
-    for (int i = 0; i < m_nextParticles.size(); ++i) {
+    const size_t totalParticles = m_nextParticles.size();
+    for (size_t i = 0; i < totalParticles; ++i) {
         auto& p = m_nextParticles[i];
         const auto& m = m_metrics[i];
-        const float jitter = hash01(i, 4);
+        const int idxI = static_cast<int>(i);
+        const float jitter = hash01(idxI, 4);
 
         const float waveNorm =
             useScrollProj
@@ -760,23 +1868,32 @@ void FocusGlowParticles::startTransition(
                 : std::clamp(m.dNear * invMaxDist, 0.0f, 1.0f);
 
         // Gentle parabolic bow along the far edge + organic dispersion stagger so the border breaks up and rearranges
-        const float centerBow = (waveNorm > 0.55f) ? p.edgeCenter : 0.0f;
+        const float centerBow = (waveNorm > 0.55f) ? m.edgeCenter : 0.0f;
         const float delay = durF * (0.24f * waveNorm + 0.06f * centerBow + 0.055f * jitter);
         const float distFrac = std::clamp(m.travel * invMaxTravel, 0.0f, 1.0f);
-        const float durJitter = 0.90f + 0.20f * hash01(i, 5);
+        const float durJitter = 0.90f + 0.20f * hash01(idxI, 5);
         const float maxFlight = std::max(durF - delay, 0.10f);
         const float baseFlight = minFlight + (maxFlight - minFlight) * (0.30f + 0.70f * distFrac);
         const float flight = std::clamp(baseFlight * durJitter, 0.10f, maxFlight);
 
         p.delay = delay;
-        p.duration = flight;
+        p.invDuration = 1.0f / flight;
         m_maxEnd = std::max(m_maxEnd, static_cast<double>(delay + flight));
     }
 
     m_particles.swap(m_nextParticles);
+    m_extras.swap(m_nextExtras);
     m_elapsed = 0.0;
     m_firstTick = true;
     m_flowSeed = std::fmod(m_flowSeed + 2.399963229728653, 628.31853);
+    if (m_dotSize <= 1.0) {
+        m_stageDirty = false;
+        buildFlightVertices();
+    } else {
+        m_flightVerticesDirty = true;
+        m_flightUploadDirty = false;
+        stageParticlesAt(0.0f);
+    }
     setActive(true);
     update();
 }
@@ -791,107 +1908,70 @@ void FocusGlowParticles::advance(qreal dt) {
     m_firstTick = false;
     m_elapsed += step;
 
-    const float elapsedF = static_cast<float>(m_elapsed);
-    const float stepF = static_cast<float>(step);
-    const float invStepF = 1.0f / stepF;
-    const float fadeInPre = stepF / 0.05f;
-    const float fadeInAct = stepF / 0.07f;
-    const bool hasScroll = m_scrollMag > 1.0f;
-    const float perpX = hasScroll ? (-m_scrollKickY / m_scrollMag) : 0.0f;
-    const float perpY = hasScroll ? (m_scrollKickX / m_scrollMag) : 0.0f;
-
-    for (auto& p : m_particles) {
-        p.prevX = p.x;
-        p.prevY = p.y;
-
-        const float localT = elapsedF - p.delay;
-        if (localT <= 0.0f) {
-            if (p.fadingIn)
-                p.alpha = std::min(1.0f, p.alpha + fadeInPre);
-            continue;
-        }
-
-        const float u = std::clamp(localT / p.duration, 0.0f, 1.0f);
-        // Ease-out quint: immediate fast burst from old border with silky, zero-shake lock-in on the new window
-        const float inv = 1.0f - u;
-        const float inv2 = inv * inv;
-        const float ease = 1.0f - inv2 * inv2 * inv;
-
-        float x = p.startX + p.dx * ease;
-        float y = p.startY + p.dy * ease;
-
-        // Preserve gentle mid-flight momentum if redirected (e.g. rapid mouse pass-through across windows)
-        if (p.carryVx != 0.0f || p.carryVy != 0.0f) {
-            const float mEnv = u * inv2 * 0.07f;
-            x += p.carryVx * mEnv;
-            y += p.carryVy * mEnv;
-        }
-
-        // Scroll-ride sweeping arc when Hyprland's scrolling layout shifted the previous window
-        if (hasScroll) {
-            const float sEnv = fastSinPi(std::sqrt(u));
-            const float reach = 0.80f + 0.35f * p.scrollSpread;
-            x += m_scrollKickX * sEnv * reach;
-            y += m_scrollKickY * sEnv * reach;
-            const float pinch = -p.sideBias * m_scrollMag * 0.28f * sEnv;
-            x += perpX * pinch;
-            y += perpY * pinch;
-        }
-
-        // Couple static arc + dispersion strictly to spatial progress `ease` so particles converge cleanly on arrival
-        const float spatialEnv = fastSinPi(ease);
-        if (spatialEnv > 0.0001f) {
-            x += p.arcOffsetX * spatialEnv;
-            y += p.arcOffsetY * spatialEnv;
-        }
-
-        p.x = x;
-        p.y = y;
-        p.carryVx = (p.x - p.prevX) * invStepF;
-        p.carryVy = (p.y - p.prevY) * invStepF;
-
-        if (p.fadingIn)
-            p.alpha = std::min(1.0f, p.alpha + fadeInAct);
-        if (p.fadingOut)
-            p.alpha = std::max(0.0f, 1.0f - u * 1.8f);
-    }
-
     if (m_elapsed >= m_maxEnd) {
         m_time = static_cast<double>(m_targetTime);
         m_particles.clear();
+        m_extras.clear();
+        m_stagedDots.clear();
+        m_flightVertices.clear();
+        m_stageDirty = false;
+        m_flightVerticesDirty = false;
+        m_flightUploadDirty = false;
         setActive(false);
+        prepareRingPointCells();
         update();
         emit finished();
         return;
     }
 
+    if (m_dotSize > 1.0)
+        stageParticlesAt(static_cast<float>(m_elapsed));
     update();
 }
 
 void FocusGlowParticles::clear() {
-    const bool had = m_active || !m_particles.isEmpty();
+    const bool had = m_active || !m_particles.empty();
     m_particles.clear();
+    m_extras.clear();
+    m_stagedDots.clear();
+    m_flightVertices.clear();
+    m_stageDirty = false;
+    m_flightVerticesDirty = false;
+    m_flightUploadDirty = false;
     m_elapsed = 0.0;
     m_maxEnd = 0.0;
+    m_hasCarry = false;
+    m_hasScroll = false;
     setActive(false);
+    prepareRingPointCells();
     if (had)
         update();
 }
 
 QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* /*data*/) {
-    auto* root = oldNode;
-    QSGGeometryNode* ringNode = nullptr;
-    QSGGeometryNode* particleNode = nullptr;
+    auto* root = static_cast<FocusGlowRootNode*>(oldNode);
 
     if (!root) {
-        root = new QSGNode;
+        root = new FocusGlowRootNode;
 
-        ringNode = new QSGGeometryNode;
+        auto* ringNode = new QSGGeometryNode;
+        // 8 non-overlapping quads (4 tight outer strips + 4 tiny rounded-corner quads)
         auto* ringGeom =
-            new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0, 0, QSGGeometry::UnsignedShortType);
+            new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 32, 48, QSGGeometry::UnsignedShortType);
         ringGeom->setDrawingMode(QSGGeometry::DrawTriangles);
         ringGeom->setVertexDataPattern(QSGGeometry::DynamicPattern);
         ringGeom->setIndexDataPattern(QSGGeometry::StaticPattern);
+        auto* rIdx = ringGeom->indexDataAsUShort();
+        for (quint16 q = 0; q < 8; ++q) {
+            const quint16 b = q * 4;
+            *rIdx++ = b;
+            *rIdx++ = b + 1;
+            *rIdx++ = b + 2;
+            *rIdx++ = b + 1;
+            *rIdx++ = b + 3;
+            *rIdx++ = b + 2;
+        }
+        ringGeom->markIndexDataDirty();
         ringNode->setGeometry(ringGeom);
         ringNode->setFlag(QSGNode::OwnsGeometry);
 
@@ -899,11 +1979,41 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
         ringMat->setFlag(QSGMaterial::Blending);
         ringNode->setMaterial(ringMat);
         ringNode->setFlag(QSGNode::OwnsMaterial);
-        root->appendChildNode(ringNode);
+        ringNode->setFlag(QSGNode::OwnedByParent, false);
+        root->ringNode = ringNode;
 
-        particleNode = new QSGGeometryNode;
+        auto* ringPointsNode = new QSGGeometryNode;
+        auto* rpGeom = new QSGGeometry(ringPointAttributes(), 0, 0, QSGGeometry::UnsignedIntType);
+        rpGeom->setDrawingMode(QSGGeometry::DrawPoints);
+        rpGeom->setVertexDataPattern(QSGGeometry::StaticPattern);
+        ringPointsNode->setGeometry(rpGeom);
+        ringPointsNode->setFlag(QSGNode::OwnsGeometry);
+
+        auto* rpMat = new RingPointsMaterial;
+        rpMat->setFlag(QSGMaterial::Blending);
+        ringPointsNode->setMaterial(rpMat);
+        ringPointsNode->setFlag(QSGNode::OwnsMaterial);
+        ringPointsNode->setFlag(QSGNode::OwnedByParent, false);
+        root->ringPointsNode = ringPointsNode;
+
+        auto* particleFlightNode = new QSGGeometryNode;
+        auto* fpGeom = new QSGGeometry(flightAttributes(), 0, 0, QSGGeometry::UnsignedIntType);
+        fpGeom->setDrawingMode(QSGGeometry::DrawPoints);
+        fpGeom->setVertexDataPattern(QSGGeometry::StaticPattern);
+        particleFlightNode->setGeometry(fpGeom);
+        particleFlightNode->setFlag(QSGNode::OwnsGeometry);
+
+        auto* fpMat = new ParticleFlightMaterial;
+        fpMat->setFlag(QSGMaterial::Blending);
+        fpMat->setFlag(QSGMaterial::RequiresFullMatrix);
+        particleFlightNode->setMaterial(fpMat);
+        particleFlightNode->setFlag(QSGNode::OwnsMaterial);
+        particleFlightNode->setFlag(QSGNode::OwnedByParent, false);
+        root->particleFlightNode = particleFlightNode;
+
+        auto* particleNode = new QSGGeometryNode;
         auto* pGeom = new QSGGeometry(dotAttributes(), 0, 0, QSGGeometry::UnsignedIntType);
-        pGeom->setDrawingMode(QSGGeometry::DrawPoints);
+        pGeom->setDrawingMode(QSGGeometry::DrawTriangles);
         pGeom->setVertexDataPattern(QSGGeometry::StreamPattern);
         pGeom->setIndexDataPattern(QSGGeometry::StaticPattern);
         particleNode->setGeometry(pGeom);
@@ -913,49 +2023,62 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
         pMat->setFlag(QSGMaterial::Blending);
         particleNode->setMaterial(pMat);
         particleNode->setFlag(QSGNode::OwnsMaterial);
-        root->appendChildNode(particleNode);
+        particleNode->setFlag(QSGNode::OwnedByParent, false);
+        root->particleNode = particleNode;
 
         m_inkDirty = true;
         m_ringGeomDirty = true;
+        m_ringPointsUploadDirty = true;
+        m_flightUploadDirty = !m_particles.empty();
         m_lastVertexDots = 0;
-        m_lastPointMode = true;
-    } else {
-        ringNode = static_cast<QSGGeometryNode*>(root->firstChild());
-        particleNode = static_cast<QSGGeometryNode*>(root->lastChild());
     }
 
     const float viewW = static_cast<float>(width());
     const float viewH = static_cast<float>(height());
 
-    // 1. Resting ring (single draw call with 4 thin non-overlapping strips; 0 vertices while flying or hidden)
-    auto* ringGeom = ringNode->geometry();
+    // 1. Resting ring: vertex-evaluated DrawPoints once stripRect settles (100% SIMD occupancy, ~38x fewer fragments),
+    //    falling back to tight 8-quad fragment shader while gliding during resize or when dotSize > 1
     const bool showRing = !m_active && m_gain > 0.0 && m_stripRect.width() > 0.0 && m_stripRect.height() > 0.0 &&
                           viewW > 0.0f && viewH > 0.0f;
     if (!showRing) {
-        if (ringGeom->vertexCount() != 0) {
-            ringGeom->allocate(0, 0);
-            ringGeom->markVertexDataDirty();
-            ringGeom->markIndexDataDirty();
-            ringNode->markDirty(QSGNode::DirtyGeometry);
-            m_ringGeomDirty = true;
+        root->setRingAttached(false);
+        root->setRingPointsAttached(false);
+    } else if (m_dotSize <= 1.0 && m_gain <= 1.0 && m_ringSettledTicks >= 2) {
+        root->setRingAttached(false);
+        auto* rpNode = root->ringPointsNode;
+        auto* rpGeom = rpNode->geometry();
+        if (m_ringPointsCellsDirty) {
+            buildRingPointCells(viewW, viewH, m_ringPointCells);
+            m_ringPointsCellsDirty = false;
+            m_ringPointsUploadDirty = true;
+        }
+        if (m_ringPointsUploadDirty) {
+            const int nCells = static_cast<int>(m_ringPointCells.size());
+            if (rpGeom->vertexCount() != nCells)
+                rpGeom->allocate(nCells, 0);
+            if (nCells > 0) {
+                std::memcpy(rpGeom->vertexData(), m_ringPointCells.data(),
+                    static_cast<size_t>(nCells) * sizeof(RingPointVertex));
+            }
+            rpGeom->markVertexDataDirty();
+            rpNode->markDirty(QSGNode::DirtyGeometry);
+            m_ringPointsUploadDirty = false;
+        }
+        if (rpGeom->vertexCount() == 0) {
+            root->setRingPointsAttached(false);
+        } else {
+            auto* rpMat = static_cast<RingPointsMaterial*>(rpNode->material());
+            rpMat->uniforms.time = static_cast<float>(m_time);
+            rpMat->uniforms.gain = static_cast<float>(m_gain);
+            rpMat->uniforms.falloff = static_cast<float>(m_falloff);
+            writePremulColor(m_ink, rpMat->uniforms.ink);
+            rpNode->markDirty(QSGNode::DirtyMaterial);
+            root->setRingPointsAttached(true);
         }
     } else {
-        if (ringGeom->vertexCount() != 16) {
-            ringGeom->allocate(16, 24);
-            auto* idx = ringGeom->indexDataAsUShort();
-            for (quint16 q = 0; q < 4; ++q) {
-                const quint16 b = q * 4;
-                *idx++ = b;
-                *idx++ = b + 1;
-                *idx++ = b + 2;
-                *idx++ = b + 1;
-                *idx++ = b + 3;
-                *idx++ = b + 2;
-            }
-            ringGeom->markIndexDataDirty();
-            m_ringGeomDirty = true;
-        }
-
+        root->setRingPointsAttached(false);
+        auto* ringNode = root->ringNode;
+        auto* ringGeom = ringNode->geometry();
         if (m_ringGeomDirty) {
             const float sx = static_cast<float>(m_stripRect.x());
             const float sy = static_cast<float>(m_stripRect.y());
@@ -963,13 +2086,42 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
             const float sh = static_cast<float>(m_stripRect.height());
             const float reach = static_cast<float>(m_reach);
             const float corner = static_cast<float>(m_corner);
-            const float sideH = std::max(sh - corner * 2.0f, 1.0f);
+            const float cellF = static_cast<float>(std::max(m_cell, 1.0));
+            const float dotF = static_cast<float>(std::max(m_dotSize, 1.0));
 
+            const float inTL = std::min(std::max(0.0f, dotF - 0.5f * cellF), corner);
+            const float inBR = std::min(0.5f * cellF, corner);
             auto* rv = ringGeom->vertexDataAsPoint2D();
-            writeClippedQuad(rv + 0, sx - reach, sy - reach, sw + reach * 2.0f, reach + corner, viewW, viewH);
-            writeClippedQuad(rv + 4, sx - reach, sy + sh - corner, sw + reach * 2.0f, reach + corner, viewW, viewH);
-            writeClippedQuad(rv + 8, sx - reach, sy + corner, reach + corner, sideH, viewW, viewH);
-            writeClippedQuad(rv + 12, sx + sw - corner, sy + corner, reach + corner, sideH, viewW, viewH);
+
+            if (sw > corner * 2.0f + inBR && sh > corner * 2.0f + inBR) {
+                const float sideH = std::max(sh - inTL - inBR, 0.0f);
+                const float cWLeft = std::max(corner, 0.0f);
+                const float cWRight = std::max(corner - inBR + inTL, 0.0f);
+                const float cHTop = std::max(corner, 0.0f);
+                const float cHBot = std::max(corner - inBR + inTL, 0.0f);
+
+                writeClippedQuad(rv + 0, sx - reach, sy - reach, sw + reach * 2.0f, reach + inTL, viewW, viewH);
+                writeClippedQuad(rv + 4, sx - reach, sy + sh - inBR, sw + reach * 2.0f, reach + inBR, viewW, viewH);
+                writeClippedQuad(rv + 8, sx - reach, sy + inTL, reach + inTL, sideH, viewW, viewH);
+                writeClippedQuad(rv + 12, sx + sw - inBR, sy + inTL, reach + inBR, sideH, viewW, viewH);
+
+                writeClippedQuad(rv + 16, sx + inTL, sy + inTL, cWLeft, cHTop, viewW, viewH);
+                writeClippedQuad(rv + 20, sx + sw - corner - inTL, sy + inTL, cWRight, cHTop, viewW, viewH);
+                writeClippedQuad(rv + 24, sx + inTL, sy + sh - corner - inTL, cWLeft, cHBot, viewW, viewH);
+                writeClippedQuad(rv + 28, sx + sw - corner - inTL, sy + sh - corner - inTL, cWRight, cHBot, viewW,
+                    viewH);
+            } else {
+                const float sideH = std::max(sh - corner * 2.0f, 1.0f);
+                writeClippedQuad(rv + 0, sx - reach, sy - reach, sw + reach * 2.0f, reach + corner, viewW, viewH);
+                writeClippedQuad(
+                    rv + 4, sx - reach, sy + sh - corner, sw + reach * 2.0f, reach + corner, viewW, viewH);
+                writeClippedQuad(rv + 8, sx - reach, sy + corner, reach + corner, sideH, viewW, viewH);
+                writeClippedQuad(rv + 12, sx + sw - corner, sy + corner, reach + corner, sideH, viewW, viewH);
+                writeEmptyQuad(rv + 16);
+                writeEmptyQuad(rv + 20);
+                writeEmptyQuad(rv + 24);
+                writeEmptyQuad(rv + 28);
+            }
 
             ringGeom->markVertexDataDirty();
             ringNode->markDirty(QSGNode::DirtyGeometry);
@@ -990,111 +2142,105 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
         rMat->uniforms.now[3] = static_cast<float>(m_stripRect.height());
         writePremulColor(m_ink, rMat->uniforms.ink);
         ringNode->markDirty(QSGNode::DirtyMaterial);
+        root->setRingAttached(true);
     }
 
-    // 2. Flying particles (DrawPoints for 1x1 dots = 4x smaller vertex upload, indexed quads for dotSize > 1)
-    auto* pGeom = particleNode->geometry();
-    if (!m_active || m_particles.isEmpty()) {
-        if (m_lastVertexDots != 0 || pGeom->vertexCount() != 0) {
-            pGeom->allocate(0, 0);
-            pGeom->markVertexDataDirty();
-            pGeom->markIndexDataDirty();
-            particleNode->markDirty(QSGNode::DirtyGeometry);
-            m_lastVertexDots = 0;
-        }
+    // 2. Flying particles: GPU-evaluated DrawPoints (static VBO uploaded once per startTransition()) when dotSize <= 1,
+    //    falling back to CPU-staged indexed quads when dotSize > 1
+    if (!m_active || m_particles.empty() || viewW <= 0.0f || viewH <= 0.0f) {
+        root->setParticleFlightAttached(false);
+        root->setParticleAttached(false);
         return root;
     }
 
     const float sz = static_cast<float>(m_dotSize);
-    const bool clipView = viewW > 0.0f && viewH > 0.0f;
-
-    auto isVisible = [&](const Particle& p) {
-        return p.alpha > 0.01f && (!clipView || (p.x + sz >= 0.0f && p.y + sz >= 0.0f && p.x <= viewW && p.y <= viewH));
-    };
-
-    int visibleCount = 0;
-    for (const auto& p : std::as_const(m_particles)) {
-        if (isVisible(p))
-            ++visibleCount;
-    }
-
-    if (visibleCount == 0) {
-        if (m_lastVertexDots != 0 || pGeom->vertexCount() != 0) {
-            pGeom->allocate(0, 0);
-            pGeom->markVertexDataDirty();
-            pGeom->markIndexDataDirty();
-            particleNode->markDirty(QSGNode::DirtyGeometry);
-            m_lastVertexDots = 0;
+    if (sz <= 1.0f) {
+        root->setParticleAttached(false);
+        auto* fpNode = root->particleFlightNode;
+        auto* fpGeom = fpNode->geometry();
+        if (m_flightVerticesDirty || m_flightVertices.size() != m_particles.size())
+            buildFlightVertices();
+        if (m_flightUploadDirty) {
+            const int nParticles = static_cast<int>(m_flightVertices.size());
+            if (fpGeom->vertexCount() != nParticles)
+                fpGeom->allocate(nParticles, 0);
+            if (nParticles > 0) {
+                std::memcpy(fpGeom->vertexData(), m_flightVertices.data(),
+                    static_cast<size_t>(nParticles) * sizeof(FlightVertex));
+            }
+            fpGeom->markVertexDataDirty();
+            fpNode->markDirty(QSGNode::DirtyGeometry);
+            m_flightUploadDirty = false;
         }
+        if (fpGeom->vertexCount() == 0) {
+            root->setParticleFlightAttached(false);
+            return root;
+        }
+        auto* fpMat = static_cast<ParticleFlightMaterial*>(fpNode->material());
+        fpMat->uniforms.elapsed = static_cast<float>(m_elapsed);
+        fpMat->uniforms.hasCarry = m_hasCarry ? 1.0f : 0.0f;
+        fpMat->uniforms.hasScroll = m_hasScroll ? 1.0f : 0.0f;
+        writePremulColor(m_ink, fpMat->uniforms.ink);
+        fpNode->markDirty(QSGNode::DirtyMaterial);
+        root->setParticleFlightAttached(true);
         return root;
     }
 
-    // Re-upload material UBO whenever ink changed OR transitioning from 0 -> >0 vertices so QSGBatchRenderer never
-    // leaves the uniform buffer zeroed after skipping a 0-vertex frame
-    if (m_inkDirty || m_lastVertexDots == 0) {
+    root->setParticleFlightAttached(false);
+    auto* particleNode = root->particleNode;
+
+    if (m_stageDirty)
+        stageParticlesAt(static_cast<float>(m_elapsed));
+
+    const int visibleCount = static_cast<int>(m_stagedDots.size());
+    if (visibleCount == 0) {
+        root->setParticleAttached(false);
+        return root;
+    }
+
+    if (m_inkDirty || !root->particleAttached) {
         auto* pMat = static_cast<ParticleMaterial*>(particleNode->material());
-        pMat->uniforms.pad[0] = 0.0f;
-        pMat->uniforms.pad[1] = 0.0f;
-        pMat->uniforms.pad[2] = 0.0f;
+        pMat->uniforms.elapsed = 0.0f;
+        pMat->uniforms.hasCarry = 0.0f;
+        pMat->uniforms.hasScroll = 0.0f;
         writePremulColor(m_ink, pMat->uniforms.ink);
         particleNode->markDirty(QSGNode::DirtyMaterial);
         m_inkDirty = false;
     }
 
-    const bool pointMode = sz <= 1.0f;
-    const bool modeChanged = pointMode != m_lastPointMode;
-    if (modeChanged) {
-        pGeom->setDrawingMode(pointMode ? QSGGeometry::DrawPoints : QSGGeometry::DrawTriangles);
-        m_lastPointMode = pointMode;
+    auto* pGeom = particleNode->geometry();
+    if (visibleCount != m_lastVertexDots) {
+        pGeom->allocate(visibleCount * 4, visibleCount * 6);
+        auto* idx = pGeom->indexDataAsUInt();
+        for (int i = 0; i < visibleCount; ++i) {
+            const uint32_t base = static_cast<uint32_t>(i) * 4u;
+            *idx++ = base;
+            *idx++ = base + 1u;
+            *idx++ = base + 2u;
+            *idx++ = base + 1u;
+            *idx++ = base + 3u;
+            *idx++ = base + 2u;
+        }
+        pGeom->markIndexDataDirty();
+        m_lastVertexDots = visibleCount;
     }
+    auto* v = static_cast<DotVertex*>(pGeom->vertexData());
+    for (const auto& d : m_stagedDots) {
+        const float x0 = d.x;
+        const float y0 = d.y;
+        const float x1 = x0 + sz;
+        const float y1 = y0 + sz;
+        const float a = d.alpha;
 
-    if (pointMode) {
-        if (visibleCount != m_lastVertexDots || modeChanged) {
-            pGeom->allocate(visibleCount, 0);
-            m_lastVertexDots = visibleCount;
-        }
-        auto* v = static_cast<DotVertex*>(pGeom->vertexData());
-        for (const auto& p : std::as_const(m_particles)) {
-            if (!isVisible(p))
-                continue;
-            // Center 1x1 point on the integer pixel so it matches the resting dither grid pixel-for-pixel
-            *v++ = DotVertex{ std::floor(p.x) + 0.5f, std::floor(p.y) + 0.5f, p.alpha };
-        }
-    } else {
-        if (visibleCount != m_lastVertexDots || modeChanged) {
-            pGeom->allocate(visibleCount * 4, visibleCount * 6);
-            auto* idx = pGeom->indexDataAsUInt();
-            for (int i = 0; i < visibleCount; ++i) {
-                const uint32_t base = static_cast<uint32_t>(i) * 4u;
-                *idx++ = base;
-                *idx++ = base + 1u;
-                *idx++ = base + 2u;
-                *idx++ = base + 1u;
-                *idx++ = base + 3u;
-                *idx++ = base + 2u;
-            }
-            pGeom->markIndexDataDirty();
-            m_lastVertexDots = visibleCount;
-        }
-        auto* v = static_cast<DotVertex*>(pGeom->vertexData());
-        for (const auto& p : std::as_const(m_particles)) {
-            if (!isVisible(p))
-                continue;
-            const float x0 = std::floor(p.x);
-            const float y0 = std::floor(p.y);
-            const float x1 = x0 + sz;
-            const float y1 = y0 + sz;
-            const float a = p.alpha;
-
-            *v++ = DotVertex{ x0, y0, a };
-            *v++ = DotVertex{ x1, y0, a };
-            *v++ = DotVertex{ x0, y1, a };
-            *v++ = DotVertex{ x1, y1, a };
-        }
+        *v++ = DotVertex{ x0, y0, a };
+        *v++ = DotVertex{ x1, y0, a };
+        *v++ = DotVertex{ x0, y1, a };
+        *v++ = DotVertex{ x1, y1, a };
     }
 
     pGeom->markVertexDataDirty();
     particleNode->markDirty(QSGNode::DirtyGeometry);
+    root->setParticleAttached(true);
     return root;
 }
 
@@ -1108,7 +2254,8 @@ void FocusGlowParticles::setInk(const QColor& color) {
     m_ink = color;
     m_inkDirty = true;
     emit inkChanged();
-    update();
+    if (m_active || m_gain > 0.0)
+        update();
 }
 
 qreal FocusGlowParticles::cell() const {
@@ -1119,8 +2266,12 @@ void FocusGlowParticles::setCell(qreal cell) {
     if (qFuzzyCompare(m_cell, cell))
         return;
     m_cell = cell;
+    m_ringGeomDirty = true;
+    m_ringPointsCellsDirty = true;
+    prepareRingPointCells();
     emit cellChanged();
-    update();
+    if (!m_active && m_gain > 0.0)
+        update();
 }
 
 qreal FocusGlowParticles::dotSize() const {
@@ -1131,8 +2282,20 @@ void FocusGlowParticles::setDotSize(qreal dotSize) {
     if (qFuzzyCompare(m_dotSize, dotSize))
         return;
     m_dotSize = dotSize;
+    m_ringGeomDirty = true;
+    m_ringPointsCellsDirty = true;
+    if (m_active) {
+        if (m_dotSize <= 1.0) {
+            m_flightVerticesDirty = true;
+            buildFlightVertices();
+        } else {
+            m_stageDirty = true;
+        }
+    }
+    prepareRingPointCells();
     emit dotSizeChanged();
-    update();
+    if (m_active || m_gain > 0.0)
+        update();
 }
 
 qreal FocusGlowParticles::corner() const {
@@ -1144,8 +2307,11 @@ void FocusGlowParticles::setCorner(qreal corner) {
         return;
     m_corner = corner;
     m_ringGeomDirty = true;
+    m_ringPointsCellsDirty = true;
+    prepareRingPointCells();
     emit cornerChanged();
-    update();
+    if (!m_active && m_gain > 0.0)
+        update();
 }
 
 qreal FocusGlowParticles::falloff() const {
@@ -1156,8 +2322,11 @@ void FocusGlowParticles::setFalloff(qreal falloff) {
     if (qFuzzyCompare(m_falloff, falloff))
         return;
     m_falloff = falloff;
+    m_ringPointsCellsDirty = true;
+    prepareRingPointCells();
     emit falloffChanged();
-    update();
+    if (!m_active && m_gain > 0.0)
+        update();
 }
 
 qreal FocusGlowParticles::reach() const {
@@ -1169,8 +2338,11 @@ void FocusGlowParticles::setReach(qreal reach) {
         return;
     m_reach = reach;
     m_ringGeomDirty = true;
+    m_ringPointsCellsDirty = true;
+    prepareRingPointCells();
     emit reachChanged();
-    update();
+    if (!m_active && m_gain > 0.0)
+        update();
 }
 
 QRectF FocusGlowParticles::stripRect() const {
@@ -1182,9 +2354,13 @@ void FocusGlowParticles::setStripRect(const QRectF& rect) {
         return;
     m_stripRect = rect;
     m_ringGeomDirty = true;
+    m_ringPointsCellsDirty = true;
+    m_ringSettledTicks = 0;
+    resetShimmerCadence();
     syncShimmerTimer();
     emit stripRectChanged();
-    update();
+    if (!m_active && m_gain > 0.0)
+        update();
 }
 
 qreal FocusGlowParticles::gain() const {
@@ -1194,10 +2370,14 @@ qreal FocusGlowParticles::gain() const {
 void FocusGlowParticles::setGain(qreal gain) {
     if (qFuzzyCompare(m_gain, gain))
         return;
+    const bool wasVisible = m_gain > 0.0;
     m_gain = gain;
+    resetShimmerCadence();
     syncShimmerTimer();
+    prepareRingPointCells();
     emit gainChanged();
-    update();
+    if (!m_active && (wasVisible || m_gain > 0.0))
+        update();
 }
 
 qreal FocusGlowParticles::time() const {
@@ -1208,8 +2388,12 @@ void FocusGlowParticles::setTime(qreal time) {
     if (qFuzzyCompare(m_time, static_cast<double>(time)))
         return;
     m_time = static_cast<double>(time);
+    if (!m_active && m_gain > 0.0 && m_ringSettledTicks < 2)
+        ++m_ringSettledTicks;
+    prepareRingPointCells();
     emit timeChanged();
-    update();
+    if (!m_active && m_gain > 0.0)
+        update();
 }
 
 bool FocusGlowParticles::active() const {
@@ -1220,6 +2404,7 @@ void FocusGlowParticles::setActive(bool active) {
     if (m_active == active)
         return;
     m_active = active;
+    resetShimmerCadence();
     syncShimmerTimer();
     emit activeChanged();
 }
