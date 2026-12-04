@@ -35,9 +35,11 @@ Scope {
     }
 
     function reloadLayerRules(): void {
+        // Same Top layer as the drawers; a higher order sorts this surface first so the shell always draws over it
         Hypr.setLayerRules("caelestia-focusglow", {
             no_anim: true,
-            blur: false
+            blur: false,
+            order: 1
         });
     }
 
@@ -146,10 +148,6 @@ Scope {
             property rect stripRect: Qt.rect(0, 0, 0, 0)
             property var pendingScroll: null
             property real gain: 0
-
-            // A show-on-hover bar slides over the window, so the resting ring's left edge follows the bar's live width
-            readonly property real barEdge: ShellState.componentsFor(modelData)?.bar?.width ?? 0
-            readonly property rect ringRect: gain <= 0 || particles.active || stripRect.x >= barEdge ? stripRect : Qt.rect(barEdge, stripRect.y, Math.max(0, stripRect.x + stripRect.width - barEdge), stripRect.height)
 
             function toLocal(x: real, y: real, w: real, h: real): rect {
                 if (!monitor || w <= 0 || h <= 0)
@@ -375,7 +373,7 @@ Scope {
                     corner: root.corner
                     falloff: root.falloff
                     reach: root.reach
-                    stripRect: root.ringRect
+                    stripRect: root.stripRect
                     gain: root.gain
 
                     onFinished: {
