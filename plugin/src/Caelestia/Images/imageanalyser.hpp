@@ -56,7 +56,8 @@ private:
     qreal m_luminance;
 
     void update();
-    static void analyse(QPromise<AnalyseResult>& promise, const QImage& image, int rescaleSize);
+    static void analyse(
+        QPromise<AnalyseResult>& promise, const QImage& image, int rescaleSize, const QString& cachePath);
 };
 
 } // namespace caelestia::shell::images

@@ -10,7 +10,8 @@ void Service::ref(QObject* sender) {
         start();
     }
 
-    QObject::connect(sender, &QObject::destroyed, this, &Service::unref);
+    // Preloaded panels reuse the same sender on every open. Keep just one cleanup hook per service.
+    QObject::connect(sender, &QObject::destroyed, this, &Service::unref, Qt::UniqueConnection);
     m_refs << sender;
 }
 

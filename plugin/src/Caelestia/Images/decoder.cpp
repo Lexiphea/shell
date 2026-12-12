@@ -12,6 +12,7 @@
 #include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 
 #include "util/video.hpp"
 
@@ -128,26 +129,21 @@ QImage decodeJpeg(QByteArrayView data, const std::function<QSize(QSize)>& target
     return scaledTo(image, target);
 }
 
-DecodeResult decodeVideoFrame(const QString& path, const std::function<QSize(QSize)>& targetFor) {
-    // BMP is uncompressed, so it is cheap for ffmpeg to write and Qt to read. Frame threading would decode several
-    // frames before returning the first, so split the one frame across threads instead (~25% faster)
+DecodeResult decodeVideoFrame(const QString& path, QSize size, Qt::AspectRatioMode mode) {
+    // Decode just one frame. Scaling before the pipe avoids sending a full 24 MB 4K bitmap for a thumbnail.
+    QStringList args{ u"-nostdin"_s, u"-v"_s, u"error"_s, u"-thread_type"_s, u"slice"_s, u"-i"_s, path, u"-frames:v"_s,
+        u"1"_s };
+    if (!size.isEmpty()) {
+        QString scale = u"scale=%1:%2:flags=area"_s.arg(size.width()).arg(size.height());
+        if (mode == Qt::KeepAspectRatioByExpanding)
+            scale += u":force_original_aspect_ratio=increase"_s;
+        else if (mode == Qt::KeepAspectRatio)
+            scale += u":force_original_aspect_ratio=decrease"_s;
+        args << u"-vf"_s << scale;
+    }
+    args << u"-f"_s << u"image2pipe"_s << u"-c:v"_s << u"bmp"_s << u"-"_s;
     QProcess ffmpeg;
-    ffmpeg.start(u"ffmpeg"_s, {
-                                  u"-nostdin"_s,
-                                  u"-v"_s,
-                                  u"error"_s,
-                                  u"-thread_type"_s,
-                                  u"slice"_s,
-                                  u"-i"_s,
-                                  path,
-                                  u"-frames:v"_s,
-                                  u"1"_s,
-                                  u"-f"_s,
-                                  u"image2pipe"_s,
-                                  u"-c:v"_s,
-                                  u"bmp"_s,
-                                  u"-"_s,
-                              });
+    ffmpeg.start(u"ffmpeg"_s, args);
     if (!ffmpeg.waitForFinished() || ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0) {
         const QString reason = ffmpeg.error() == QProcess::UnknownError
                                    ? QString::fromUtf8(ffmpeg.readAllStandardError()).trimmed()
@@ -158,18 +154,18 @@ DecodeResult decodeVideoFrame(const QString& path, const std::function<QSize(QSi
     const QImage image = QImage::fromData(ffmpeg.readAllStandardOutput(), "BMP");
     if (image.isNull())
         return { .image = {}, .error = u"Failed to decode "_s + path + u": ffmpeg gave no frame"_s };
-    return { .image = scaledTo(image, targetFor(image.size())), .error = {} };
+    return { .image = image, .error = {} };
 }
 
-DecodeResult decodeWithQt(const QString& path, const std::function<QSize(QSize)>& targetFor) {
-    QImageReader reader(path);
+DecodeResult decodeWithQt(QFile& file, const std::function<QSize(QSize)>& targetFor) {
+    QImageReader reader(&file);
     const QSize source = reader.size();
     if (source.isValid())
         reader.setScaledSize(targetFor(source));
 
     QImage image = reader.read();
     if (image.isNull())
-        return { .image = {}, .error = u"Failed to decode "_s + path + u": "_s + reader.errorString() };
+        return { .image = {}, .error = u"Failed to decode "_s + file.fileName() + u": "_s + reader.errorString() };
 
     if (!source.isValid())
         image = scaledTo(image, targetFor(image.size()));
@@ -178,24 +174,33 @@ DecodeResult decodeWithQt(const QString& path, const std::function<QSize(QSize)>
 
 } // namespace
 
-DecodeResult decodeImage(const QString& path, const std::function<QSize(QSize)>& targetFor) {
+DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mode) {
     if (util::isVideo(path))
-        return decodeVideoFrame(path, targetFor);
+        return decodeVideoFrame(path, size, mode);
+
+    const auto targetFor = [size, mode](QSize source) {
+        return size.isEmpty() ? source : source.scaled(size, mode);
+    };
 
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return { .image = {}, .error = u"Failed to open "_s + path + u": "_s + file.errorString() };
 
-    const QByteArray data = file.readAll();
+    // Only the fast paths need the entire file in memory. Let Qt read other formats (including WebP) once.
+    const auto header = file.peek(8);
     QImage image;
-    if (data.startsWith("\x89PNG\r\n\x1a\n"))
-        image = decodePng(data, targetFor);
-    else if (data.startsWith("\xff\xd8\xff"))
-        image = decodeJpeg(data, targetFor);
+    if (header.startsWith("\x89PNG\r\n\x1a\n"))
+        image = decodePng(file.readAll(), targetFor);
+    else if (header.startsWith("\xff\xd8\xff"))
+        image = decodeJpeg(file.readAll(), targetFor);
+    else
+        return decodeWithQt(file, targetFor);
 
-    // Other formats, and files the fast paths reject (e.g. CMYK JPEGs)
-    if (image.isNull())
-        return decodeWithQt(path, targetFor);
+    // Retry files the fast paths reject (e.g. CMYK JPEGs).
+    if (image.isNull()) {
+        file.seek(0);
+        return decodeWithQt(file, targetFor);
+    }
     return { .image = image, .error = {} };
 }
 

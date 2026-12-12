@@ -20,6 +20,7 @@ public:
     // No-op for declaring variable/expression dependencies in QML bindings
     Q_INVOKABLE static void dependency(const QVariant& value);
 
+    // Pass a directory ending in '/' to reuse identical grabs. onSaved receives the resulting file path.
     Q_INVOKABLE void saveItem(
         QQuickItem* target, const QUrl& path, const QJSValue& onSaved = {}, const QJSValue& onFailed = {});
     Q_INVOKABLE void saveItem(QQuickItem* target, const QUrl& path, const QRect& rect, const QJSValue& onSaved = {},

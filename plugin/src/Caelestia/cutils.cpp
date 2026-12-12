@@ -11,6 +11,7 @@
 #include <qtconcurrentrun.h>
 
 #include "util/metaenum.hpp"
+#include "cachedgrab.hpp"
 
 namespace {
 
@@ -63,15 +64,17 @@ void CUtils::saveItem(
         [grabResult, scaledRect, path, onSaved, onFailed, this] {
             QtConcurrent::run([image = grabResult->image(), scaledRect, file = path.toLocalFile()] {
                 const auto img = scaledRect.isValid() ? image.copy(scaledRect) : image;
+                if (file.endsWith(u'/'))
+                    return cacheGrab(img, file);
                 const auto parent = QFileInfo(file).absolutePath();
-                return QDir().mkpath(parent) && img.save(file);
-            }).then(this, [path, onSaved, onFailed](bool ok) {
-                const auto* cb = ok ? &onSaved : &onFailed;
-                if (!ok)
+                return QDir().mkpath(parent) && img.save(file) ? file : QString();
+            }).then(this, [path, onSaved, onFailed](const QString& saved) {
+                const auto* cb = saved.isEmpty() ? &onFailed : &onSaved;
+                if (saved.isEmpty())
                     qCWarning(lcCUtils) << "saveItem: failed to save" << path;
 
                 if (cb->isCallable())
-                    cb->call({ path.toLocalFile() });
+                    cb->call({ saved.isEmpty() ? path.toLocalFile() : saved });
             });
         },
         Qt::SingleShotConnection);

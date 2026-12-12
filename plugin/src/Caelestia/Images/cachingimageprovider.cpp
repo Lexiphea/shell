@@ -156,7 +156,7 @@ DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fill
     // If both dimensions are missing, return the original directly
     if (needsW && needsH) {
         qCDebug(lcCProv).noquote() << "Given source size is invalid, returning original:" << path;
-        result = decodeImage(path, std::identity());
+        result = decodeImage(path);
         if (result.image.isNull())
             qCWarning(lcCProv).noquote() << result.error;
         return result;
@@ -205,9 +205,7 @@ DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fill
         break;
     }
 
-    result = decodeImage(path, [&](QSize source) {
-        return source.scaled(size, scaleMode);
-    });
+    result = decodeImage(path, size, scaleMode);
     if (result.image.isNull()) {
         qCWarning(lcCProv).noquote() << result.error;
         return result;
