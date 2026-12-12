@@ -9,6 +9,7 @@
 #include <qquickwindow.h>
 #include <qthreadpool.h>
 
+#include <atomic>
 #include <memory>
 #include <utility>
 
@@ -84,6 +85,8 @@ public:
     CachingImageResponse(const QString& id, const QSize& requestedSize, FillMode fillMode);
     ~CachingImageResponse() override;
 
+    void cancel() override { m_link->cancelled = true; }
+
     [[nodiscard]] QQuickTextureFactory* textureFactory() const override;
 
     [[nodiscard]] QString errorString() const override;
@@ -92,6 +95,7 @@ private:
     // The engine deletes responses it no longer needs (on reload or shutdown) even while their decode is running, so
     // the decode job only reaches the response through this link, which the response clears when it is destroyed
     struct Link {
+        std::atomic_bool cancelled = false;
         QMutex mutex;
         CachingImageResponse* response = nullptr;
     };
@@ -107,7 +111,8 @@ CachingImageResponse::CachingImageResponse(const QString& id, const QSize& reque
     }) {
     m_link->response = this;
     decodePool().start([link = m_link, id, requestedSize, fillMode] {
-        DecodeResult result = decode(id, requestedSize, fillMode);
+        // Skip queued requests superseded by a new search. Qt still needs the finished signal.
+        DecodeResult result = link->cancelled ? DecodeResult{} : decode(id, requestedSize, fillMode);
 
         const QMutexLocker locker(&link->mutex);
         if (auto* const response = link->response) {
@@ -124,6 +129,7 @@ CachingImageResponse::CachingImageResponse(const QString& id, const QSize& reque
 }
 
 CachingImageResponse::~CachingImageResponse() {
+    m_link->cancelled = true;
     const QMutexLocker locker(&m_link->mutex);
     m_link->response = nullptr;
 }

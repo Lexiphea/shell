@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <memory>
 
 #include "util/video.hpp"
 
@@ -36,9 +37,9 @@ public:
     }
 };
 
-QImage decodePng(QByteArrayView data, const std::function<QSize(QSize)>& targetFor) {
+QImage decodePng(std::FILE* file, const std::function<QSize(QSize)>& targetFor) {
     PngCallbacks callbacks;
-    wuffs_aux::sync_io::MemoryInput input(data.data(), static_cast<size_t>(data.size()));
+    wuffs_aux::sync_io::FileInput input(file);
     wuffs_aux::DecodeImageResult result = wuffs_aux::DecodeImage(callbacks, input);
     if (!result.error_message.empty())
         return {};
@@ -64,7 +65,7 @@ bool hasAllDc(const jpeg_decompress_struct& info) {
 }
 
 // libjpeg reports errors by longjmp, which skips destructors, so every non-trivial local is created before setjmp
-QImage decodeJpeg(QByteArrayView data, const std::function<QSize(QSize)>& targetFor) {
+QImage decodeJpeg(std::FILE* file, const std::function<QSize(QSize)>& targetFor) {
     jpeg_decompress_struct info{};
     JpegError error{};
     QImage image;
@@ -85,7 +86,7 @@ QImage decodeJpeg(QByteArrayView data, const std::function<QSize(QSize)>& target
     }
 
     jpeg_CreateDecompress(&info, JPEG_LIB_VERSION, sizeof(info));
-    jpeg_mem_src(&info, reinterpret_cast<const unsigned char*>(data.data()), static_cast<unsigned long>(data.size()));
+    jpeg_stdio_src(&info, file);
     jpeg_read_header(&info, TRUE);
 
     const QSize source(static_cast<int>(info.image_width), static_cast<int>(info.image_height));
@@ -143,8 +144,17 @@ DecodeResult decodeVideoFrame(const QString& path, QSize size, Qt::AspectRatioMo
     }
     args << u"-f"_s << u"image2pipe"_s << u"-c:v"_s << u"bmp"_s << u"-"_s;
     QProcess ffmpeg;
-    ffmpeg.start(u"ffmpeg"_s, args);
-    if (!ffmpeg.waitForFinished() || ffmpeg.exitStatus() != QProcess::NormalExit || ffmpeg.exitCode() != 0) {
+    // MP4 and MOV usually have enough information in the container to skip the stream probe. Some
+    // MPEG-4 Part 2 files need the probe for ffmpeg to select a video stream.
+    const auto run = [&ffmpeg](const QStringList& options) {
+        ffmpeg.start(u"ffmpeg"_s, options);
+        return ffmpeg.waitForFinished() && ffmpeg.exitStatus() == QProcess::NormalExit;
+    };
+    const bool quick = path.endsWith(u".mp4"_s, Qt::CaseInsensitive) || path.endsWith(u".mov"_s, Qt::CaseInsensitive);
+    bool finished = run(quick ? QStringList{ u"-nofind_stream_info"_s } + args : args);
+    if (quick && finished && (ffmpeg.exitCode() != 0 || !ffmpeg.bytesAvailable()))
+        finished = run(args);
+    if (!finished || ffmpeg.exitCode() != 0) {
         const QString reason = ffmpeg.error() == QProcess::UnknownError
                                    ? QString::fromUtf8(ffmpeg.readAllStandardError()).trimmed()
                                    : ffmpeg.errorString();
@@ -157,15 +167,15 @@ DecodeResult decodeVideoFrame(const QString& path, QSize size, Qt::AspectRatioMo
     return { .image = image, .error = {} };
 }
 
-DecodeResult decodeWithQt(QFile& file, const std::function<QSize(QSize)>& targetFor) {
-    QImageReader reader(&file);
+DecodeResult decodeWithQt(const QString& path, const std::function<QSize(QSize)>& targetFor) {
+    QImageReader reader(path);
     const QSize source = reader.size();
     if (source.isValid())
         reader.setScaledSize(targetFor(source));
 
     QImage image = reader.read();
     if (image.isNull())
-        return { .image = {}, .error = u"Failed to decode "_s + file.fileName() + u": "_s + reader.errorString() };
+        return { .image = {}, .error = u"Failed to decode "_s + path + u": "_s + reader.errorString() };
 
     if (!source.isValid())
         image = scaledTo(image, targetFor(image.size()));
@@ -182,25 +192,25 @@ DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mo
         return size.isEmpty() ? source : source.scaled(size, mode);
     };
 
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return { .image = {}, .error = u"Failed to open "_s + path + u": "_s + file.errorString() };
+    // Stream the compressed file into both decoders. This keeps gallery bursts from holding all the
+    // originals in memory, and progressive thumbnails stop reading as soon as they have the DC scans.
+    const std::unique_ptr<std::FILE, decltype(&std::fclose)> file(
+        std::fopen(QFile::encodeName(path).constData(), "rbe"), &std::fclose);
+    if (!file)
+        return decodeWithQt(path, targetFor);
 
-    // Only the fast paths need the entire file in memory. Let Qt read other formats (including WebP) once.
-    const auto header = file.peek(8);
+    char magic[8];
+    const auto n = std::fread(magic, 1, sizeof(magic), file.get());
+    const QByteArrayView header(magic, static_cast<qsizetype>(n));
+    std::rewind(file.get());
     QImage image;
     if (header.startsWith("\x89PNG\r\n\x1a\n"))
-        image = decodePng(file.readAll(), targetFor);
+        image = decodePng(file.get(), targetFor);
     else if (header.startsWith("\xff\xd8\xff"))
-        image = decodeJpeg(file.readAll(), targetFor);
-    else
-        return decodeWithQt(file, targetFor);
+        image = decodeJpeg(file.get(), targetFor);
 
-    // Retry files the fast paths reject (e.g. CMYK JPEGs).
-    if (image.isNull()) {
-        file.seek(0);
-        return decodeWithQt(file, targetFor);
-    }
+    if (image.isNull())
+        return decodeWithQt(path, targetFor);
     return { .image = image, .error = {} };
 }
 

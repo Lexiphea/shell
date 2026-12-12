@@ -1,8 +1,14 @@
 #include <qdir.h>
+#include <qimagewriter.h>
+#include <qpainter.h>
 #include <qprocess.h>
+#include <qsignalspy.h>
 #include <qtemporarydir.h>
 #include <qtest.h>
 
+#include <memory>
+
+#include "Images/cachingimageprovider.hpp"
 #include "Images/decoder.hpp"
 #include "Images/imageanalyser.hpp"
 #include "Services/serviceref.hpp"
@@ -76,6 +82,44 @@ private slots:
         QVERIFY(changed != first);
         QCOMPARE(QImage(changed), icon);
         QCOMPARE(QDir(dir).entryList(QDir::Files).size(), 2);
+    }
+
+    void imagePreviews() {
+        QImage source(640, 360, QImage::Format_RGB32);
+        source.fill(Qt::red);
+        QPainter(&source).fillRect(0, 180, 640, 180, Qt::blue);
+
+        // Detect the format by content and exercise both streaming decoders and Qt's fallback.
+        const QString path = temp.filePath(u"背景"_s);
+        for (const auto* format : { "png", "jpeg", "bmp" }) {
+            QImageWriter writer(path, format);
+            writer.setProgressiveScanWrite(true);
+            QVERIFY2(writer.write(source), qPrintable(writer.errorString()));
+            const auto result = images::decodeImage(path, { 80, 80 }, Qt::KeepAspectRatio);
+            QVERIFY2(!result.image.isNull(), qPrintable(result.error));
+            QCOMPARE(result.image.size(), QSize(80, 45));
+            QVERIFY(result.image.pixelColor(40, 10).red() > 240);
+            QVERIFY(result.image.pixelColor(40, 35).blue() > 240);
+        }
+    }
+
+    void cancelledPreview() {
+        QImage source(320, 180, QImage::Format_RGB32);
+        source.fill(Qt::green);
+        const QString path = temp.filePath(u"preview.png"_s);
+        QVERIFY(source.save(path));
+
+        images::CachingImageProvider provider(images::ImageCacher::FillMode::Crop);
+        std::unique_ptr<QQuickImageResponse> old(provider.requestImageResponse(path, {}));
+        QSignalSpy finished(old.get(), &QQuickImageResponse::finished);
+        old->cancel();
+        std::unique_ptr<QQuickImageResponse> next(provider.requestImageResponse(path, {}));
+        QSignalSpy ready(next.get(), &QQuickImageResponse::finished);
+        QTRY_COMPARE(finished.count(), 1);
+        QTRY_COMPARE(ready.count(), 1);
+        std::unique_ptr<QQuickTextureFactory> texture(next->textureFactory());
+        QVERIFY(texture);
+        QCOMPARE(texture->textureSize(), source.size());
     }
 
     void videoPreview() {
