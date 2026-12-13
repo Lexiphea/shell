@@ -1,0 +1,12 @@
+set -euo pipefail
+ulimit -c 0
+for run in "$@"; do
+ v=${run%-*}
+ echo "Starting $run $(date +%T)"
+ bash run "$v" nv >"$run.log" 2>&1
+ grep -E 'PASSED|^RESULT |RENDERER|^\[\{"name"|^\[\[' "$run.log" |cut -c1-215
+ grep -q '^PASSED' "$run.log"
+ grep -q 'RENDERER: NVIDIA GeForce RTX 5070' "$run.log"
+ grep -q '"width":2560,"height":1440,"refreshRate":60.00000,"focused":true.*"width":1920,"height":1080' "$run.log"
+ grep -q "$v-build/qml/Caelestia/Services/" "$run.log"
+done

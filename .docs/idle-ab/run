@@ -1,0 +1,22 @@
+set -euo pipefail
+d=$(cd "$(dirname "$0")";pwd)
+v=$1
+gpu=$2
+b="$d/$v-build"
+extra=()
+if [[ "$gpu" = nv ]];then
+ for dev in /dev/dri/card2 /dev/dri/renderD129 /dev/nvidia0 /dev/nvidiactl /dev/nvidia-modeset /dev/nvidia-uvm /dev/nvidia-uvm-tools;do extra+=(--dev-bind "$dev" "$dev"); done
+ extra+=(--setenv VK_DRIVER_FILES /usr/share/vulkan/icd.d/nvidia_icd.json --setenv __EGL_VENDOR_LIBRARY_FILENAMES /usr/share/glvnd/egl_vendor.d/10_nvidia.json)
+else
+ extra+=(--dev-bind /dev/dri/card1 /dev/dri/card1 --dev-bind /dev/dri/renderD128 /dev/dri/renderD128 --setenv VK_DRIVER_FILES /usr/share/vulkan/icd.d/radeon_icd.json)
+fi
+bwrap --die-with-parent --unshare-pid --unshare-net --unshare-ipc --new-session \
+ --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
+ --ro-bind /etc /etc --ro-bind /sys /sys --dev /dev --dir /dev/dri --proc /proc --tmpfs /dev/shm \
+ --tmpfs /run --dir /run/test --tmpfs /tmp --dir /home/test --ro-bind "$d/lab" /lab \
+ --ro-bind "$HOME/.local/share/applications" /home/test/.local/share/applications --ro-bind "$HOME/.local/share/icons" /home/test/.local/share/icons \
+ --ro-bind "$HOME/.local/state/caelestia/shell.json" /config.json --ro-bind "$HOME/.local/state/caelestia/scheme.json" /scheme.json --ro-bind "$HOME/.face" /face --ro-bind "$(cat "$HOME/.local/state/caelestia/wallpaper/path.txt")" /wall.png \
+ --ro-bind "$HOME/.cache/caelestia/fftw-wisdom" /wisdom --ro-bind "$b" "$b" --ro-bind "$d/$v" /shell --chdir /shell --clearenv \
+ --setenv HOME /home/test --setenv PATH /usr/bin --setenv XDG_RUNTIME_DIR /run/test --setenv LANG en_US.UTF-8 \
+ --setenv CAELESTIA_LIB_DIR "$b/lib" --setenv QML2_IMPORT_PATH "$b/qml" --setenv VERSION "$v" --setenv QT_QPA_PLATFORM wayland \
+ "${extra[@]}" -- dbus-run-session -- bash /lab/parent

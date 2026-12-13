@@ -1,0 +1,11 @@
+set -euo pipefail
+cd "$(dirname "$0")"
+for v in original current; do
+  rev=$(cat "$v.rev")
+  mkdir "$v"
+  git -C "$(git rev-parse --show-toplevel)" archive "$rev" | tar -x -C "$v"
+  cmake -S "$PWD/$v" -B "$PWD/$v-build" -G Ninja -DVERSION=2.5.0 -DGIT_REVISION="$rev" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=/usr/bin/clazy -DDISTRIBUTOR=direnv -DCAELESTIA_TEST_TRS=ON
+  cmake --build "$PWD/$v-build" -j8
+done
+gcc -shared -O2 -fPIC lab/compat.c -o lab/compat.so -ldl -lwayland-client
+gcc -O2 lab/launch.c -o lab/launch

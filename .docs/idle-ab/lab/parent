@@ -1,0 +1,19 @@
+set -eu
+chmod 700 /run/test
+mkdir -p ~/.config/qtengine ~/.local/state/caelestia/wallpaper ~/.cache/caelestia
+echo '{"theme":{"iconTheme":"breeze-dark"}}' > ~/.config/qtengine/config.json
+cp /config.json ~/.local/state/caelestia/shell.json
+cp /scheme.json ~/.local/state/caelestia/scheme.json
+cp /face ~/.face
+echo /wall.png > ~/.local/state/caelestia/wallpaper/path.txt
+cp /wisdom ~/.cache/caelestia/fftw-wisdom
+gamescope --backend headless -W 2560 -H 1440 -w 2560 -h 1440 -r 60 --expose-wayland -- env LD_PRELOAD=/lab/compat.so Hyprland -c /lab/hyprland.lua > /tmp/game.log 2>&1 &
+parent=$!
+for ((i=0;i<1550;i++)); do
+ if [[ -e /tmp/done ]];then break;fi
+ if ! kill -0 $parent 2>/dev/null; then break; fi
+ sleep .1
+done
+tail -6 /tmp/game.log
+cat /tmp/inside.log
+test -f /tmp/done

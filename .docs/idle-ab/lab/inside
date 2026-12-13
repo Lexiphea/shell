@@ -1,0 +1,24 @@
+unset LD_PRELOAD
+exec >/tmp/inside.log 2>&1
+set -eu
+sleep .4
+hyprctl output create headless
+sleep .5
+hyprctl dispatch 'hl.dsp.focus({monitor="WAYLAND-1"})' || true
+sleep .25
+hyprctl -j monitors |jq -c 'map({name,width,height,refreshRate,focused})'
+hyprctl configerrors
+export QT_QPA_PLATFORMTHEME=qtengine __GLX_VENDOR_LIBRARY_NAME=nvidia XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland
+case "$VERSION" in
+original) mc='narenas:4';;
+current) mc='narenas:1,tcache_max:512,tcache_ncached_max:8-512:32';;
+esac
+QT_LOGGING_RULES='qt.scenegraph.general=true' QSG_INFO=1 MALLOC_CONF="$mc" /lab/launch qs -p /shell --no-color -n >/tmp/qs.log 2>&1 &
+pid=$!
+trap 'grep -E "RENDERER|RHI backend|renderer|Vulkan|Configuration Loaded|ERROR|TypeError|ReferenceError|failed to load" /tmp/qs.log | sort -u | head -12; touch /tmp/done' EXIT
+sleep 5
+hyprctl -j layers |jq -c '[..|objects|select(has("namespace"))|[.namespace,.w,.h]]'
+grep -E 'libnvidia|libEGL|libvulkan|libgallium|libGLX|Caelestia/Services/libcaelestia-servicesplugin.so' /proc/$pid/maps | awk '{print $NF}' |sort -u
+grep THP_enabled /proc/$pid/status
+env |grep -E "^(QT_|__EGL|QSG_|LD_PRELOAD)"
+uv run --no-project --offline python -B /lab/measure.py "$pid"

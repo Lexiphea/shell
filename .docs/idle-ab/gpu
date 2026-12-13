@@ -1,0 +1,11 @@
+for ((k=0;k<305;k++));do
+ for p in $(pgrep -x qs);do
+  [[ -f /proc/$p/root/tmp/inside.log && -f /proc/$p/root/tmp/qs.log ]] || continue
+  v=$(tr '\0' '\n' < /proc/$p/environ |sed -n 's/^VERSION=//p')
+  s=$(ps -p "$p" -o etimes=)
+  if (( (s>=14 && s<=41) || (s>=71 && s<=96) ));then
+    nvidia-smi |awk -v p="$p" -v v="$v" -v s="$s" '$5==p {print v,p,s+0,$(NF-1)}'
+  fi
+ done
+ sleep 2
+done
