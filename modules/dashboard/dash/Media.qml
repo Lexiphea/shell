@@ -32,7 +32,7 @@ Item {
     }
 
     Timer {
-        running: Players.active?.isPlaying ?? false
+        running: root.visible && (Players.active?.isPlaying ?? false)
         interval: GlobalConfig.dashboard.mediaUpdateInterval
         triggeredOnStart: true
         repeat: true
@@ -40,7 +40,7 @@ Item {
     }
 
     ServiceRef {
-        service: (Players.active?.isPlaying ?? false) ? Audio.beatTracker : null
+        service: root.visible && (Players.active?.isPlaying ?? false) ? Audio.beatTracker : null
     }
 
     CircularProgress {
@@ -58,7 +58,7 @@ Item {
         wavy: true
         waveFrequency: 8
         waveDuration: 2000
-        wavePaused: !Players.active?.isPlaying
+        wavePaused: !root.visible || !Players.active?.isPlaying
     }
 
     CoverArt {
@@ -81,6 +81,7 @@ Item {
         animate: true
         horizontalAlignment: Text.AlignHCenter
         text: (Players.active?.trackTitle ?? Tr.tr("No media")) || Tr.tr("Unknown title")
+        maximumLineCount: 1 // titles can contain newlines (e.g. tweet text), which defeat elide
         color: Colours.palette.m3primary
         font: Tokens.font.title.small
 
@@ -172,7 +173,7 @@ Item {
         anchors.bottomMargin: Tokens.padding.large
         anchors.margins: Tokens.padding.extraLargeIncreased
 
-        playing: Players.active?.isPlaying ?? false
+        playing: root.visible && (Players.active?.isPlaying ?? false)
         speed: Audio.beatTracker.bpm / Config.general.mediaGifSpeedAdjustment
         source: Paths.absolutePath(Config.paths.mediaGif)
         asynchronous: true

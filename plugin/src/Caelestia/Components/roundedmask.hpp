@@ -91,6 +91,7 @@ public:
     float m_size[2] = {};
     float m_radii[4] = {};
     float m_color[4] = {};
+    float m_subRect[4] = { 0, 0, 1, 1 }; // x, y, width, height of the source within its texture
 };
 
 class RoundedMaskMaterialShader : public QSGMaterialShader {

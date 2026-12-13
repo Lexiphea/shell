@@ -131,18 +131,22 @@ LazyListView {
             }
 
             Behavior on y {
-                enabled: notif.LazyListView.ready
+                enabled: root.visible && notif.LazyListView.ready
 
                 Anim {}
             }
 
             Behavior on opacity {
+                enabled: root.visible
+
                 Anim {
                     type: Anim.DefaultEffects
                 }
             }
 
             Behavior on scale {
+                enabled: root.visible
+
                 Anim {}
             }
 

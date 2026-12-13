@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Caelestia
 import qs.components.containers
 import qs.components.misc
 import qs.services
@@ -20,6 +21,11 @@ Scope {
             closing = false;
             clipboardOnly = clipOnly;
             activeAsync = true;
+        }
+
+        onActiveChanged: {
+            if (!active)
+                CUtils.scheduleTrim(true);
         }
 
         Variants {

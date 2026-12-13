@@ -1,5 +1,7 @@
 #include "imageanalyser.hpp"
 
+#include <qdatastream.h>
+#include <qdir.h>
 #include <qfuturewatcher.h>
 #include <qimage.h>
 #include <qimagereader.h>
@@ -8,6 +10,7 @@
 #include <qquickwindow.h>
 #include <qtconcurrentrun.h>
 
+#include "util/video.hpp"
 #include "decoder.hpp"
 #include "imagecacher.hpp"
 
@@ -146,42 +149,45 @@ void ImageAnalyser::update() {
             return;
         }
         QObject::connect(grabResult.data(), &QQuickItemGrabResult::ready, this, [grabResult, this] {
-            m_futureWatcher->setFuture(QtConcurrent::run(&ImageAnalyser::analyse, grabResult->image(), m_rescaleSize));
+            m_futureWatcher->setFuture(
+                QtConcurrent::run(&ImageAnalyser::analyse, grabResult->image(), m_rescaleSize, QString()));
         });
     } else {
         // Copy the members, the UI thread can change them while this runs
         m_futureWatcher->setFuture(
             QtConcurrent::run([source = m_source, rescaleSize = m_rescaleSize](QPromise<AnalyseResult>& promise) {
-                const QSize size = QImageReader(source).size();
-                if (rescaleSize <= 0 || (size.width() <= rescaleSize && size.height() <= rescaleSize)) {
-                    const DecodeResult result = decodeImage(source, std::identity());
-                    analyse(promise, result.image, rescaleSize);
-                    return;
+                // Cache the two values we actually use. Re-analysing a JPEG thumbnail changes the colours, and
+                // QImageReader can't probe video sizes, so those used to start ffmpeg on every preview.
+                const QSize bounds(rescaleSize, rescaleSize);
+                const QString path =
+                    ImageCacher::cachePathFor(QFileInfo(source), bounds, ImageCacher::FillMode::Fit, u"colour");
+                QFile file(path);
+                if (!path.isEmpty() && file.open(QIODevice::ReadOnly)) {
+                    QDataStream stream(&file);
+                    quint32 colour;
+                    qreal luminance;
+                    stream >> colour >> luminance;
+                    if (stream.status() == QDataStream::Ok && luminance >= 0 && luminance <= 1) {
+                        promise.addResult(qMakePair(QColor::fromRgb(colour), luminance));
+                        return;
+                    }
                 }
 
-                // Only a thumbnail is analysed, so keep it in the image cache rather than decoding the source every
-                // time (a 4K PNG wallpaper takes ~70ms)
-                const QSize scaled = size.scaled(rescaleSize, rescaleSize, Qt::KeepAspectRatio);
-                const QString cachePath =
-                    ImageCacher::cachePathFor(QFileInfo(source), scaled, ImageCacher::FillMode::Stretch);
-                if (const QImage cached(cachePath); !cached.isNull()) {
-                    analyse(promise, cached, rescaleSize);
-                    return;
-                }
-
-                const DecodeResult result = decodeImage(source, [scaled](QSize /*sourceSize*/) {
-                    return scaled;
-                });
-                if (result.image.isNull())
+                const QSize size = util::isVideo(source) ? QSize() : QImageReader(source).size();
+                const auto result = decodeImage(source,
+                    size.isValid() && size.width() <= rescaleSize && size.height() <= rescaleSize ? QSize() : bounds,
+                    Qt::KeepAspectRatio);
+                if (result.image.isNull()) {
                     qCWarning(lcImageAnalyser).noquote() << result.error;
-                else
-                    ImageCacher::instance()->schedule(cachePath, result.image);
-                analyse(promise, result.image, rescaleSize);
+                    return;
+                }
+                analyse(promise, result.image, rescaleSize, path);
             }));
     }
 }
 
-void ImageAnalyser::analyse(QPromise<AnalyseResult>& promise, const QImage& image, int rescaleSize) {
+void ImageAnalyser::analyse(
+    QPromise<AnalyseResult>& promise, const QImage& image, int rescaleSize, const QString& cachePath) {
     if (image.isNull()) {
         qCWarning(lcImageAnalyser) << "analyse: image is null";
         return;
@@ -205,7 +211,7 @@ void ImageAnalyser::analyse(QPromise<AnalyseResult>& promise, const QImage& imag
         return;
     }
 
-    const uchar* data = img.bits();
+    const uchar* data = img.constBits();
     const int width = img.width();
     const int height = img.height();
     const qsizetype bytesPerLine = img.bytesPerLine();
@@ -253,7 +259,17 @@ void ImageAnalyser::analyse(QPromise<AnalyseResult>& promise, const QImage& imag
         }
     }
 
-    promise.addResult(qMakePair(QColor((0xFFu << 24u) | dominantColour), count == 0 ? 0.0 : totalLuminance / count));
+    const QColor colour((0xFFu << 24u) | dominantColour);
+    const qreal luminance = count == 0 ? 0.0 : totalLuminance / count;
+    promise.addResult(qMakePair(colour, luminance));
+
+    if (!cachePath.isEmpty() && QDir().mkpath(ImageCacher::cacheDir())) {
+        QFile file(cachePath);
+        if (file.open(QIODevice::WriteOnly)) {
+            QDataStream stream(&file);
+            stream << colour.rgb() << luminance;
+        }
+    }
 }
 
 } // namespace caelestia::shell::images

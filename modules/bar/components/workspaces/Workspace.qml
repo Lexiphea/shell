@@ -28,7 +28,7 @@ Item {
     property string label
 
     readonly property HyprlandWorkspace wsObj: Hypr.workspaces.values.find(w => w.id === ws) ?? null
-    readonly property list<HyprlandToplevel> toplevels: Hypr.toplevelsForWs(ws, GlobalConfig.bar.workspaces.ignoredTags)
+    readonly property list<HyprlandToplevel> toplevels: wsObj ? wsObj.toplevels.values.filter(t => !Hypr.isToplevelIgnored(t, GlobalConfig.bar.workspaces.ignoredTags)) : []
     readonly property bool isOccupied: toplevels.length > 0
     readonly property bool hasWindows: isOccupied && showWindows && Config.bar.workspaces.maxWindowIcons > 0
     readonly property bool focused: activeWsId === ws
@@ -70,6 +70,8 @@ Item {
     Component.onCompleted: updateShape()
 
     Behavior on LazyListView.visibleHeight {
+        enabled: root.visible
+
         Anim {}
     }
 

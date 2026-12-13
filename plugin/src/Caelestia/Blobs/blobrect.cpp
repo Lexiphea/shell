@@ -31,7 +31,7 @@ void BlobRect::updatePolish() {
                 this,
                 [this] {
                     if (m_physicsActive && m_group)
-                        m_group->markDirty();
+                        m_group->markShapeDirty(this);
                 },
                 Qt::QueuedConnection);
         }
@@ -97,8 +97,8 @@ void BlobRect::updatePhysics() {
     // (the friction term uses the new velocity, solved in closed form) so the 1/(1 + c*dt)
     // factor stays in (0, 1) for any dt; an explicit -c*v*dt term would flip sign and inject
     // energy once c*dt > 1 (here dt > ~62ms), making the deformation diverge on slow frames.
-    const auto stiffness = static_cast<float>(m_stiffness);
-    const auto damping = static_cast<float>(m_damping);
+    constexpr float stiffness = 200.0f;
+    constexpr float damping = 16.0f;
     const float invDamp = 1.0f / (1.0f + damping * dt);
 
     m_dmVel00 = (m_dmVel00 - stiffness * (m_dm00 - target00) * dt) * invDamp;
@@ -115,28 +115,6 @@ void BlobRect::updatePhysics() {
     updateCenteredDeformMatrix();
 
     checkAtRest(speed);
-}
-
-qreal BlobRect::stiffness() const {
-    return m_stiffness;
-}
-
-void BlobRect::setStiffness(qreal s) {
-    if (!qFuzzyCompare(m_stiffness, s)) {
-        m_stiffness = s;
-        emit stiffnessChanged();
-    }
-}
-
-qreal BlobRect::damping() const {
-    return m_damping;
-}
-
-void BlobRect::setDamping(qreal damping) {
-    if (!qFuzzyCompare(m_damping, damping)) {
-        m_damping = damping;
-        emit dampingChanged();
-    }
 }
 
 qreal BlobRect::deformScale() const {
@@ -216,18 +194,8 @@ bool BlobRect::isExcluded(const BlobShape* other) const {
     });
 }
 
-bool BlobRect::isCornerExcluded(const BlobShape* other) const {
-    return std::ranges::any_of(m_excludeCorners, [other](const auto& ptr) {
-        return ptr == other;
-    });
-}
-
 QQmlListProperty<BlobRect> BlobRect::exclude() {
     return { this, nullptr, &excludeAppend, &excludeCount, &excludeAt, &excludeClear };
-}
-
-QQmlListProperty<BlobRect> BlobRect::excludeCorners() {
-    return { this, nullptr, &excludeCornersAppend, &excludeCornersCount, &excludeCornersAt, &excludeCornersClear };
 }
 
 void BlobRect::excludeAppend(QQmlListProperty<BlobRect>* prop, BlobRect* rect) {
@@ -254,32 +222,6 @@ void BlobRect::excludeClear(QQmlListProperty<BlobRect>* prop) {
     self->m_exclude.clear();
     self->markGroupDirty();
     emit self->excludeChanged();
-}
-
-void BlobRect::excludeCornersAppend(QQmlListProperty<BlobRect>* prop, BlobRect* rect) {
-    auto* const self = static_cast<BlobRect*>(prop->object);
-    self->m_excludeCorners.append(rect);
-    self->markGroupDirty();
-    emit self->excludeCornersChanged();
-}
-
-qsizetype BlobRect::excludeCornersCount(QQmlListProperty<BlobRect>* prop) {
-    const auto* self = static_cast<const BlobRect*>(prop->object);
-    return self->m_excludeCorners.size();
-}
-
-BlobRect* BlobRect::excludeCornersAt(QQmlListProperty<BlobRect>* prop, qsizetype index) {
-    const auto* self = static_cast<BlobRect*>(prop->object);
-    return self->m_excludeCorners.at(index);
-}
-
-void BlobRect::excludeCornersClear(QQmlListProperty<BlobRect>* prop) {
-    auto* const self = static_cast<BlobRect*>(prop->object);
-    if (self->m_excludeCorners.isEmpty())
-        return;
-    self->m_excludeCorners.clear();
-    self->markGroupDirty();
-    emit self->excludeCornersChanged();
 }
 
 void BlobRect::checkAtRest(float speed) {

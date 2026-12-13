@@ -2,6 +2,9 @@
 //@ pragma DefaultEnv QS_NO_RELOAD_POPUP=1
 //@ pragma DefaultEnv QS_DROP_EXPENSIVE_FONTS=1
 //@ pragma DefaultEnv QSG_RENDER_LOOP=threaded
+//@ pragma DefaultEnv QSG_NO_DEPTH_BUFFER=1
+//@ pragma DefaultEnv QSG_ATLAS_WIDTH=1024
+//@ pragma DefaultEnv QSG_ATLAS_HEIGHT=1024
 //@ pragma DefaultEnv QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
 
 import QtQuick

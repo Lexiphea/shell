@@ -16,6 +16,7 @@ StyledRect {
 
     property real start
     property real end
+    readonly property bool animating: startAnim.running || endAnim.running
 
     function runAnim(): void {
         if (!activeWs)

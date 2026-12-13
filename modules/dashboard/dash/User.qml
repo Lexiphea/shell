@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import M3Shapes
 import Caelestia.Config
 import Caelestia.I18n
@@ -27,8 +28,12 @@ Item {
         CAnim {}
     }
 
-    Ref {
-        service: SysInfo
+    LazyLoader {
+        active: root.visible
+
+        Ref {
+            service: SysInfo
+        }
     }
 
     Item {
@@ -48,7 +53,7 @@ Item {
             shape: MaterialShape.Pill
             color: Qt.alpha(root.pfpFallbackColour, 1)
             opacity: root.pfpFallbackColour.a
-            layer.enabled: true
+            layer.enabled: root.visible
 
             MouseArea {
                 id: mouse
@@ -71,7 +76,7 @@ Item {
 
         Item {
             anchors.fill: parent
-            layer.enabled: true
+            layer.enabled: root.visible
             layer.effect: Mask {
                 maskSource: shape
             }

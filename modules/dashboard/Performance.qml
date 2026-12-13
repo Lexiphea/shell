@@ -1,4 +1,3 @@
-import "performance"
 import QtQuick
 import QtQuick.Layouts
 import Quickshell.Services.UPower
@@ -7,6 +6,7 @@ import Caelestia.I18n
 import Caelestia.Services
 import qs.components
 import qs.services
+import qs.modules.dashboard.performance
 
 Item {
     id: root
@@ -80,7 +80,7 @@ Item {
                         accent: Colours.palette.m3primary
 
                         ServiceRef {
-                            service: Cpu
+                            service: root.visible ? Cpu : null
                         }
                     }
                 }
@@ -99,7 +99,7 @@ Item {
                         accent: Colours.palette.m3secondary
 
                         ServiceRef {
-                            service: Gpu
+                            service: root.visible ? Gpu : null
                         }
                     }
                 }

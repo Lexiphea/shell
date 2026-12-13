@@ -4,6 +4,7 @@
 
 #include <cava/cavacore.h>
 
+#include "audiolibs.hpp"
 #include "audioprovider.hpp"
 
 namespace caelestia::shell::services {
@@ -21,17 +22,22 @@ signals:
     void valuesChanged(QVector<double> values);
 
 protected:
+    void onStart() override;
     void process() override;
 
 private:
+    const audiolibs::Cava* m_cava = nullptr;
     struct cava_plan* m_plan;
     double* m_in;
     double* m_out;
 
     int m_bars;
+    bool m_started = false;
     QVector<double> m_values;
+    QVector<double> m_scratch;
     quint64 m_cursor = 0;
 
+    void initPlan();
     void cleanup();
 };
 

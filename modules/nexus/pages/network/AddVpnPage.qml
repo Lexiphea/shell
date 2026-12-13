@@ -8,24 +8,15 @@ import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.utils
 import qs.modules.nexus.common
 
-// Add or edit a VPN provider. editingVpnIndex (-1 = add) is read from NexusState.
 PageBase {
     id: root
 
-    readonly property int editIndex: nState.editingVpnIndex
+    property int editIndex: -1 // Provider to edit, -1 to add one
     readonly property bool editing: editIndex >= 0
     readonly property var existing: editing ? (VPN.providerById(VPN.providerIdAt(editIndex)) ?? null) : null
-
-    function splitCmd(arr: var): string {
-        return arr?.join(" ") ?? "";
-    }
-
-    function joinCmd(str: string): var {
-        const t = str.trim();
-        return t.length > 0 ? t.split(/\s+/) : [];
-    }
 
     function submit(): void {
         const name = nameField.text.trim();
@@ -39,8 +30,8 @@ PageBase {
             name: name,
             displayName: displayField.text.trim() || name,
             interface: interfaceField.text.trim(),
-            connectCmd: joinCmd(connectField.text),
-            disconnectCmd: joinCmd(disconnectField.text)
+            connectCmd: Exec.fromText(connectField.text),
+            disconnectCmd: Exec.fromText(disconnectField.text)
         };
 
         if (editing) {
@@ -60,8 +51,8 @@ PageBase {
             nameField.text = existing.name;
             displayField.text = existing.displayName;
             interfaceField.text = existing.iface;
-            connectField.text = splitCmd(existing.connectCmd);
-            disconnectField.text = splitCmd(existing.disconnectCmd);
+            connectField.text = Exec.toText(existing.connectCmd);
+            disconnectField.text = Exec.toText(existing.disconnectCmd);
         }
     }
 

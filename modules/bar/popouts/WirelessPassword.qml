@@ -8,7 +8,6 @@ import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
-import qs.utils
 
 ColumnLayout {
     id: root
@@ -67,7 +66,6 @@ ColumnLayout {
         connectButton.enabled = true;
         connectButton.text = Tr.tr("Connect");
         passwordContainer.passwordBuffer = "";
-        // Delete the failed connection
         if (root.network?.ssid)
             Nmcli.forgetNetwork(root.network.ssid);
     }

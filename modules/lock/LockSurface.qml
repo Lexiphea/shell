@@ -5,7 +5,6 @@ import QtQuick.Effects
 import Quickshell.Wayland
 import Caelestia.Config
 import qs.components
-import qs.components.images
 import qs.services
 
 WlSessionLockSurface {
@@ -26,7 +25,6 @@ WlSessionLockSurface {
         initAnim.stop();
         unlockAnim.stop();
 
-        background.opacity = 0;
         lockContent.opacity = 1;
         lockContent.implicitWidth = lockContent.size;
         lockContent.implicitHeight = lockContent.size;
@@ -129,12 +127,6 @@ WlSessionLockSurface {
                 to: 1
                 type: Anim.StandardLarge
             }
-            Anim {
-                target: background
-                property: "opacity"
-                to: 0
-                type: Anim.StandardLarge
-            }
             SequentialAnimation {
                 PauseAnimation {
                     duration: Tokens.anim.durations.small
@@ -157,12 +149,6 @@ WlSessionLockSurface {
     ParallelAnimation {
         id: initAnim
 
-        Anim {
-            target: background
-            property: "opacity"
-            to: 1
-            type: Anim.StandardLarge
-        }
         SequentialAnimation {
             ParallelAnimation {
                 Anim {
@@ -223,45 +209,6 @@ WlSessionLockSurface {
     }
 
     Item {
-        id: background
-
-        anchors.fill: parent
-        opacity: 0
-        visible: false
-
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            autoPaddingEnabled: false
-            blurEnabled: true
-            blur: 1
-            blurMax: 64
-            blurMultiplier: 1
-        }
-
-        Loader {
-            anchors.fill: parent
-            active: background.visible // Hidden by the blackout, so don't capture the screen for nothing
-            sourceComponent: Config.lock.useWallpaper ? wallpaperBackground : screencopyBackground
-        }
-    }
-
-    Component {
-        id: screencopyBackground
-
-        ScreencopyView {
-            captureSource: root.screen
-        }
-    }
-
-    Component {
-        id: wallpaperBackground
-
-        CachingImage {
-            path: Wallpapers.current
-        }
-    }
-
-    Item {
         id: lockContent
 
         readonly property int size: lockIcon.implicitHeight + Tokens.padding.large * 4
@@ -311,13 +258,6 @@ WlSessionLockSurface {
             opacity: 0
             scale: 0
         }
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        color: "black"
-        visible: root.oledBlackActive
-        z: 999
     }
 
     MouseArea {

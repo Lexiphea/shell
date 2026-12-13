@@ -155,10 +155,9 @@ PageBase {
                                     inactiveOnColour: device.connected ? Colours.palette.m3primary : Colours.palette.m3onSurfaceVariant
                                     label.fill: 0
 
-                                    onClicked: {
-                                        root.nState.selectedBtDevice = device.modelData;
-                                        root.nState.openSubPage(1); // Per device info page
-                                    }
+                                    onClicked: root.nState.openSubPage("device", {
+                                        device: device.modelData
+                                    })
                                 }
                             }
 
@@ -180,7 +179,7 @@ PageBase {
             icon: "add"
             text: Tr.tr("Pair new device")
             disabled: !root.btEnabled
-            onClicked: root.nState.openSubPage(2)
+            onClicked: root.nState.openSubPage("pairing")
         }
 
         ToggleRow {

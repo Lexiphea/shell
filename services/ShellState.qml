@@ -11,6 +11,10 @@ Singleton {
     // Set by the lock module
     property bool locked
 
+    // Keep the GUI thread's cache warm until the last drawer on any screen closes.
+    readonly property bool panelsActive: states.instances.some(s => s.dashboard || s.launcher || s.sidebar)
+    onPanelsActiveChanged: CUtils.setPanelsActive(panelsActive)
+
     function anySidebarOpen(): bool {
         return states.instances.some(s => s.sidebar);
     }
@@ -37,6 +41,18 @@ Singleton {
         return null;
     }
 
+    // Where a popup opened inside a window goes. In a drawer window that is its interaction wrapper, so hover works
+    function popupParentFor(win: QsWindow): Item {
+        const drawer = components.instances.find(c => c.rootWindow === win);
+        return drawer ? drawer.interactionWrapper : win?.contentItem ?? null; // No window while the item is torn down
+    }
+
+    // Panels stay preloaded for a minute after their monitor loses focus, so moving between monitors doesn't rebuild
+    // them, but a monitor left alone doesn't keep a hidden copy of every panel
+    function releasePreloadSoon(): void {
+        preloadRelease.restart();
+    }
+
     function componentsForActive(): Components {
         const mon = Hypr.focusedMonitor;
         for (const c of components.instances)
@@ -45,12 +61,42 @@ Singleton {
         return null;
     }
 
+    onLockedChanged: {
+        if (!locked)
+            CUtils.scheduleTrim(true); // Gives back the lock surfaces' memory
+    }
+
     Variants {
         id: states
 
         model: Screens.screens
 
-        ScreenState {}
+        ScreenState {
+            // Not a drawer: daemons/Shortcuts.qml leaves it and preload out of the drawer list by name
+            readonly property bool focused: Hypr.monitorFor(modelData) === Hypr.focusedMonitor
+
+            onFocusedChanged: {
+                if (focused)
+                    preload = true;
+                else
+                    ShellState.releasePreloadSoon();
+            }
+            Component.onCompleted: {
+                if (focused)
+                    preload = true;
+            }
+        }
+    }
+
+    Timer {
+        id: preloadRelease
+
+        interval: 60000
+        onTriggered: {
+            for (const s of states.instances)
+                if (!s.focused)
+                    s.preload = false;
+        }
     }
 
     Variants {

@@ -10,6 +10,7 @@
 #include <qobject.h>
 #include <qqmlintegration.h>
 #include <qqmllist.h>
+#include <qqmlparserstatus.h>
 
 #include <optional>
 
@@ -60,8 +61,9 @@ private:
     mutable QString m_mimeType;
 };
 
-class FileSystemModel : public QAbstractListModel {
+class FileSystemModel : public QAbstractListModel, public QQmlParserStatus {
     Q_OBJECT
+    Q_INTERFACES(QQmlParserStatus)
     QML_NAMED_ELEMENT(FileSystemModel)
 
     Q_PROPERTY(QString path READ path WRITE setPath NOTIFY pathChanged)
@@ -87,6 +89,9 @@ public:
     Q_FLAG(Filters)
 
     explicit FileSystemModel(QObject* parent = nullptr);
+
+    void classBegin() override;
+    void componentComplete() override;
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
@@ -114,6 +119,8 @@ public:
     void setNameFilters(const QStringList& nameFilters);
 
     [[nodiscard]] QQmlListProperty<FileSystemEntry> entries();
+
+    Q_INVOKABLE void loadSync();
 
 signals:
     void pathChanged();
@@ -147,6 +154,7 @@ private:
     bool m_watchChanges;
     bool m_showHidden;
     bool m_sortReverse = false;
+    bool m_parsing = false;
     Filters m_filter;
     QStringList m_nameFilters;
 

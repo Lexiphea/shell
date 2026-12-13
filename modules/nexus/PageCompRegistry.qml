@@ -1,5 +1,8 @@
 pragma Singleton
 
+// The page imports are unused here, but Quickshell only registers the qs modules it finds imported, and the pages
+// need them. Importing a module doesn't compile its files
+// qmllint disable unused-imports
 import QtQuick
 import qs.modules.nexus.common
 import qs.modules.nexus.pages
@@ -8,6 +11,7 @@ import qs.modules.nexus.pages.audio
 import qs.modules.nexus.pages.bluetooth
 import qs.modules.nexus.pages.network
 import qs.modules.nexus.pages.panels
+import qs.modules.nexus.pages.power
 import qs.modules.nexus.pages.services
 import qs.modules.nexus.pages.wallandstyle
 import qs.modules.nexus.pages.panels.taskbar
@@ -15,19 +19,31 @@ import qs.modules.nexus.pages.panels.taskbar
 QtObject {
     id: root
 
+    // Same order as PageRegistry.pages. Pages are given by URL so each is only compiled once opened, and can be
+    // dropped again once Nexus closes, rather than all of them being compiled and kept alive with this singleton
     readonly property list<Component> pageComps: [
         // Appearance
         Component {
             // Wallpaper & style
             StackPage {
-                Component {
-                    WallpaperAndStyle {}
+                SubPage {
+                    page: Qt.resolvedUrl("pages/WallpaperAndStyle.qml")
                 }
-                Component {
-                    WallpaperSelect {}
+                SubPage {
+                    name: "wallpapers"
+                    page: Qt.resolvedUrl("pages/wallandstyle/WallpaperSelect.qml")
                 }
-                Component {
-                    WallpaperCategory {}
+                SubPage {
+                    name: "wallpaperCategory"
+                    page: Qt.resolvedUrl("pages/wallandstyle/WallpaperCategory.qml")
+                }
+                SubPage {
+                    name: "desktopClock"
+                    page: Qt.resolvedUrl("pages/wallandstyle/DesktopClockPage.qml")
+                }
+                SubPage {
+                    name: "visualiser"
+                    page: Qt.resolvedUrl("pages/wallandstyle/VisualiserPage.qml")
                 }
             }
         },
@@ -36,51 +52,60 @@ QtObject {
         Component {
             // Network
             StackPage {
-                Component {
-                    NetworkPage {}
+                SubPage {
+                    page: Qt.resolvedUrl("pages/NetworkPage.qml")
                 }
-                Component {
-                    EthernetDetailPage {}
+                SubPage {
+                    name: "ethernet"
+                    page: Qt.resolvedUrl("pages/network/EthernetDetailPage.qml")
                 }
-                Component {
-                    AddNetworkPage {}
+                SubPage {
+                    name: "addNetwork"
+                    page: Qt.resolvedUrl("pages/network/AddNetworkPage.qml")
                 }
-                Component {
-                    NetworkDetailPage {}
+                SubPage {
+                    name: "network"
+                    page: Qt.resolvedUrl("pages/network/NetworkDetailPage.qml")
                 }
-                Component {
-                    AddVpnPage {}
+                SubPage {
+                    name: "vpn"
+                    page: Qt.resolvedUrl("pages/network/AddVpnPage.qml")
                 }
-                Component {
-                    AllNetworksPage {}
+                SubPage {
+                    name: "allNetworks"
+                    page: Qt.resolvedUrl("pages/network/AllNetworksPage.qml")
                 }
-                Component {
-                    SavedNetworksPage {}
+                SubPage {
+                    name: "savedNetworks"
+                    page: Qt.resolvedUrl("pages/network/SavedNetworksPage.qml")
                 }
             }
         },
         Component {
             // Bluetooth
             StackPage {
-                Component {
-                    BluetoothPage {}
+                SubPage {
+                    page: Qt.resolvedUrl("pages/BluetoothPage.qml")
                 }
-                Component {
-                    BtDeviceInfo {}
+                SubPage {
+                    name: "device"
+                    page: Qt.resolvedUrl("pages/bluetooth/BtDeviceInfo.qml")
                 }
-                Component {
-                    BluetoothPairing {}
+                SubPage {
+                    name: "pairing"
+                    page: Qt.resolvedUrl("pages/bluetooth/BluetoothPairing.qml")
                 }
             }
         },
         Component {
             // Audio
             StackPage {
-                Component {
-                    AudioPage {}
+                SubPage {
+                    page: Qt.resolvedUrl("pages/AudioPage.qml")
                 }
-                Component {
-                    AppVolumes {}
+                SubPage {
+                    name: "appVolumes"
+                    page: Qt.resolvedUrl("pages/audio/AppVolumes.qml")
                 }
             }
         },
@@ -89,73 +114,127 @@ QtObject {
         Component {
             // Panels
             StackPage {
-                Component {
-                    PanelsPage {}
+                SubPage {
+                    page: Qt.resolvedUrl("pages/PanelsPage.qml")
                 }
-                Component {
-                    DashboardPanel {}
+                SubPage {
+                    name: "dashboard"
+                    page: Qt.resolvedUrl("pages/panels/DashboardPanel.qml")
                 }
-                Component {
-                    TaskbarPanel {}
+                SubPage {
+                    name: "taskbar"
+                    page: Qt.resolvedUrl("pages/panels/TaskbarPanel.qml")
                 }
-                Component {
-                    LauncherPanel {}
+                SubPage {
+                    name: "launcher"
+                    page: Qt.resolvedUrl("pages/panels/LauncherPanel.qml")
                 }
-                Component {
-                    SidebarPanel {}
+                SubPage {
+                    name: "sidebar"
+                    page: Qt.resolvedUrl("pages/panels/SidebarPanel.qml")
                 }
-                Component {
-                    UtilitiesPanel {}
+                SubPage {
+                    name: "utilities"
+                    page: Qt.resolvedUrl("pages/panels/UtilitiesPanel.qml")
                 }
 
                 // Taskbar component sub-pages
-                Component {
-                    BarWorkspaces {}
+                SubPage {
+                    name: "workspaces"
+                    page: Qt.resolvedUrl("pages/panels/taskbar/BarWorkspaces.qml")
                 }
-                Component {
-                    BarActiveWindow {}
+                SubPage {
+                    name: "activeWindow"
+                    page: Qt.resolvedUrl("pages/panels/taskbar/BarActiveWindow.qml")
                 }
-                Component {
-                    BarTray {}
+                SubPage {
+                    name: "tray"
+                    page: Qt.resolvedUrl("pages/panels/taskbar/BarTray.qml")
                 }
-                Component {
-                    BarStatusIcons {}
+                SubPage {
+                    name: "statusIcons"
+                    page: Qt.resolvedUrl("pages/panels/taskbar/BarStatusIcons.qml")
                 }
-                Component {
-                    BarClock {}
+                SubPage {
+                    name: "clock"
+                    page: Qt.resolvedUrl("pages/panels/taskbar/BarClock.qml")
+                }
+
+                SubPage {
+                    name: "session"
+                    page: Qt.resolvedUrl("pages/panels/SessionPanel.qml")
+                }
+                SubPage {
+                    name: "osd"
+                    page: Qt.resolvedUrl("pages/panels/OsdPanel.qml")
+                }
+                SubPage {
+                    name: "lock"
+                    page: Qt.resolvedUrl("pages/panels/LockPanel.qml")
+                }
+
+                // Workspaces sub-page
+                SubPage {
+                    name: "iconRules"
+                    page: Qt.resolvedUrl("pages/panels/taskbar/BarIconRules.qml")
+                }
+
+                // Launcher sub-page
+                SubPage {
+                    name: "launcherAction"
+                    page: Qt.resolvedUrl("pages/panels/LauncherActionPage.qml")
                 }
             }
         },
         Component {
             // Apps
             StackPage {
-                Component {
-                    AppsPage {}
+                SubPage {
+                    page: Qt.resolvedUrl("pages/AppsPage.qml")
                 }
-                Component {
-                    AllApps {}
+                SubPage {
+                    name: "allApps"
+                    page: Qt.resolvedUrl("pages/apps/AllApps.qml")
                 }
-                Component {
-                    AppInfo {}
+                SubPage {
+                    name: "app"
+                    page: Qt.resolvedUrl("pages/apps/AppInfo.qml")
                 }
             }
         },
         Component {
             // Services
             StackPage {
-                Component {
-                    ServicesPage {}
+                SubPage {
+                    page: Qt.resolvedUrl("pages/ServicesPage.qml")
                 }
-                Component {
-                    NotificationsPage {}
+                SubPage {
+                    name: "notifications"
+                    page: Qt.resolvedUrl("pages/services/NotificationsPage.qml")
+                }
+            }
+        },
+        Component {
+            // Power
+            StackPage {
+                SubPage {
+                    page: Qt.resolvedUrl("pages/PowerPage.qml")
+                }
+                SubPage {
+                    name: "idleTimeout"
+                    page: Qt.resolvedUrl("pages/power/IdleTimeoutPage.qml")
+                }
+                SubPage {
+                    name: "batteryWarning"
+                    page: Qt.resolvedUrl("pages/power/BatteryWarningPage.qml")
                 }
             }
         },
         Component {
             // Language & region
             StackPage {
-                Component {
-                    LanguageAndRegion {}
+                SubPage {
+                    page: Qt.resolvedUrl("pages/LanguageAndRegion.qml")
                 }
             }
         },
@@ -163,8 +242,8 @@ QtObject {
         // About
         Component {
             StackPage {
-                Component {
-                    AboutPage {}
+                SubPage {
+                    page: Qt.resolvedUrl("pages/AboutPage.qml")
                 }
             }
         }

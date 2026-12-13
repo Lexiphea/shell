@@ -10,11 +10,11 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
-    title: {
-        const c = nState.selectedWallpaperCategory;
-        return c.slice(0, 1).toUpperCase() + c.slice(1);
-    }
-    isSubPage: true
+    required property string category
+
+    title: category.slice(0, 1).toUpperCase() + category.slice(1)
+
+    Component.onCompleted: Wallpapers.ensureLoaded()
 
     GridLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -27,7 +27,7 @@ PageBase {
 
         Repeater {
             model: {
-                const walls = Wallpapers.list.filter(w => Wallpapers.getCategoryFor(w) === root.nState.selectedWallpaperCategory).sort((a, b) => a.name.localeCompare(b.name));
+                const walls = Wallpapers.list.filter(w => Wallpapers.getCategoryFor(w) === root.category).sort((a, b) => a.name.localeCompare(b.name));
                 while (walls.length < Config.nexus.wallpapersPerRow)
                     walls.push(null);
                 return walls;

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Caelestia
 import Caelestia.I18n
 import qs.components
 import qs.services
@@ -24,6 +25,10 @@ LazyLoader {
 
     onAccepted: activeAsync = false
     onRejected: activeAsync = false
+    onActiveChanged: {
+        if (!active)
+            CUtils.scheduleTrim(true);
+    }
 
     FloatingWindow {
         id: root

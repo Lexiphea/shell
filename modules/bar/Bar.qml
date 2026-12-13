@@ -1,14 +1,14 @@
 pragma ComponentBehavior: Bound
 
-import "components"
-import "components/workspaces"
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Caelestia.Config
 import qs.components
 import qs.services
+import qs.modules.bar.components
 import qs.modules.bar.popouts as BarPopouts
+import qs.modules.bar.components.workspaces
 
 ColumnLayout {
     id: root
@@ -82,9 +82,9 @@ ColumnLayout {
             const mon = Hypr.monitorFor(screen);
             const specialWs = mon?.lastIpcObject.specialWorkspace.name;
             if (specialWs?.length > 0)
-                Hypr.dispatch(Hypr.usingLua ? `hl.dsp.workspace.toggle_special("${specialWs.slice(8)}")` : `togglespecialworkspace ${specialWs.slice(8)}`);
+                Hypr.toggleSpecial(Hypr.trimWsName(specialWs));
             else if (angleDelta.y < 0 || mon.activeWorkspace?.id > 1)
-                Hypr.dispatch(Hypr.usingLua ? `hl.dsp.focus({ workspace = "r${angleDelta.y > 0 ? "-" : "+"}1" })` : `workspace r${angleDelta.y > 0 ? "-" : "+"}1`);
+                Hypr.focusWorkspace(`r${angleDelta.y > 0 ? "-" : "+"}1`);
         } else if (y < screen.height / 2 && Config.bar.scrollActions.volume) {
             // Volume scroll on top half
             Audio.stepVolume(Math.sign(angleDelta.y));

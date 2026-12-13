@@ -91,7 +91,7 @@ PageBase {
             icon: "expand_content"
             // TRANSLATORS: %1 = number of networks found
             text: Tr.tr("Show all networks (%1)").arg(Nmcli.networks.length)
-            onClicked: root.nState.openSubPage(5) // All networks sub-page
+            onClicked: root.nState.openSubPage("allNetworks")
 
             Behavior on Layout.preferredHeight {
                 Anim {
@@ -104,7 +104,7 @@ PageBase {
         NavRow {
             icon: "bookmark"
             text: Tr.tr("Saved networks")
-            onClicked: root.nState.openSubPage(6) // Saved networks sub-page
+            onClicked: root.nState.openSubPage("savedNetworks")
         }
 
         RowButton {
@@ -112,7 +112,7 @@ PageBase {
             icon: "add"
             text: Tr.tr("Add network")
             disabled: !Nmcli.wifiEnabled
-            onClicked: root.nState.openSubPage(2) // Add network sub-page
+            onClicked: root.nState.openSubPage("addNetwork")
         }
 
         // ---- VPN -------------------------------------------------------------
@@ -316,10 +316,9 @@ PageBase {
                         type: IconButton.Tonal
                         isRound: true
                         icon: "edit"
-                        onClicked: {
-                            root.nState.editingVpnIndex = provider.modelData.index;
-                            root.nState.openSubPage(4); // Add/edit provider sub-page
-                        }
+                        onClicked: root.nState.openSubPage("vpn", {
+                            editIndex: provider.modelData.index
+                        })
                     }
                 }
             }
@@ -330,10 +329,7 @@ PageBase {
             last: true
             icon: "add"
             text: Tr.tr("Add provider")
-            onClicked: {
-                root.nState.editingVpnIndex = -1;
-                root.nState.openSubPage(4); // Add/edit provider sub-page
-            }
+            onClicked: root.nState.openSubPage("vpn")
         }
     }
 }

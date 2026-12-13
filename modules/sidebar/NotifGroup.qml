@@ -62,6 +62,8 @@ StyledRect {
     color: Colours.layer(Colours.palette.m3surfaceContainer, 2)
 
     Behavior on implicitHeight {
+        enabled: root.visible
+
         Anim {}
     }
 
@@ -104,7 +106,7 @@ StyledRect {
                     implicitSize: Math.round(TokenConfig.sizes.notifs.image * 0.6)
                     source: Quickshell.iconPath(root.appIcon)
                     colour: root.onUrgencyColour
-                    layer.enabled: root.appIcon.endsWith("symbolic")
+                    layer.enabled: root.visible && root.appIcon.endsWith("symbolic")
                 }
             }
 
@@ -119,6 +121,7 @@ StyledRect {
             }
 
             ClipRect {
+                masked: root.visible
                 anchors.fill: parent
                 color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.urgency === NotificationUrgency.Low ? Colours.layer(Colours.palette.m3surfaceContainerHigh, 3) : Colours.palette.m3secondaryContainer
                 radius: Tokens.rounding.full
@@ -149,7 +152,7 @@ StyledRect {
                         implicitSize: Math.round(Tokens.sizes.notifs.badge * 0.6)
                         source: Quickshell.iconPath(root.appIcon)
                         colour: root.onUrgencyColour
-                        layer.enabled: root.appIcon.endsWith("symbolic")
+                        layer.enabled: root.visible && root.appIcon.endsWith("symbolic")
                     }
                 }
             }
@@ -181,7 +184,7 @@ StyledRect {
                 }
 
                 StyledText {
-                    animate: true
+                    animate: root.visible
                     text: root.activeNotifs[0]?.timeStr ?? ""
                     color: Colours.palette.m3outline
                     font: Tokens.font.body.small
@@ -209,7 +212,7 @@ StyledRect {
                             id: groupCount
 
                             Layout.leftMargin: Tokens.padding.extraSmall / 2
-                            animate: true
+                            animate: root.visible
                             text: root.notifCount
                             color: root.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : Colours.palette.m3onSurfaceVariant
                             font: Tokens.font.body.small

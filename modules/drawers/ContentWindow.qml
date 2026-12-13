@@ -11,9 +11,13 @@ import qs.components
 import qs.components.containers
 import qs.services
 import qs.modules.bar
+import qs.modules.focusglow
 
 StyledWindow {
     id: root
+
+    // The screen this window was made for: `screen` moves to a remaining screen when this one is removed
+    required property ShellScreen modelData
 
     readonly property alias bar: bar
     readonly property alias interactionWrapper: interactions
@@ -112,6 +116,17 @@ StyledWindow {
         }
     }
 
+    // Under everything else here, so the shell always draws over the glow
+    Loader {
+        anchors.fill: parent
+        z: -1
+        active: Config.focusGlow.enabled
+
+        sourceComponent: FocusGlowLayer {
+            modelData: root.modelData
+        }
+    }
+
     StyledRect {
         anchors.fill: parent
         opacity: (root.screenState.session && Config.session.enabled) || panels.popouts.detachedMode !== "" ? 0.5 : 0
@@ -139,6 +154,7 @@ StyledWindow {
 
             color: root.surfaceColour
             smoothing: root.contentItem.Config.border.smoothing
+            replaceUnderneath: true
         }
 
         BlobInvertedRect {
@@ -291,25 +307,25 @@ StyledWindow {
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "rootWindow"
         component: root
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "interactionWrapper"
         component: interactions
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "bar"
         component: bar
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "panels"
         component: panels
     }

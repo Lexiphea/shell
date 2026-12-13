@@ -96,9 +96,7 @@ ColumnLayout {
                 readonly property int wsId: Math.floor((Hypr.activeWsId - 1) / 10) * 10 + index + 1
                 readonly property bool isCurrent: root.client?.workspace.id === wsId
 
-                onClicked: {
-                    Hypr.dispatch(Hypr.usingLua ? `hl.dsp.window.move({ window = "${root.addr}", workspace = "${wsId}", follow = true })` : `movetoworkspace ${wsId},${root.addr}`);
-                }
+                onClicked: Hypr.dispatch(`movetoworkspace ${wsId},${root.addr}`)
 
                 color: isCurrent ? Colours.tPalette.m3surfaceContainerHighest : Colours.palette.m3tertiaryContainer
                 textColor: isCurrent ? Colours.palette.m3onSurface : Colours.palette.m3onTertiaryContainer
@@ -120,7 +118,7 @@ ColumnLayout {
             color: Colours.palette.m3secondaryContainer
             textColor: Colours.palette.m3onSecondaryContainer
             text: root.client?.lastIpcObject.floating ? Tr.tr("Tile") : Tr.tr("Float")
-            onClicked: Hypr.dispatch(Hypr.usingLua ? `hl.dsp.window.float({ window = "${root.addr}" })` : `togglefloating ${root.addr}`)
+            onClicked: Hypr.dispatch(`togglefloating ${root.addr}`)
         }
 
         Loader {
@@ -134,7 +132,7 @@ ColumnLayout {
                 color: Colours.palette.m3secondaryContainer
                 textColor: Colours.palette.m3onSecondaryContainer
                 text: root.client?.lastIpcObject.pinned ? Tr.tr("Unpin") : Tr.tr("Pin")
-                onClicked: Hypr.dispatch(Hypr.usingLua ? `hl.dsp.window.pin({ window = "${root.addr}" })` : `pin ${root.addr}`)
+                onClicked: Hypr.dispatch(`pin ${root.addr}`)
             }
         }
 
@@ -142,7 +140,7 @@ ColumnLayout {
             color: Colours.palette.m3errorContainer
             textColor: Colours.palette.m3onErrorContainer
             text: Tr.tr("Kill")
-            onClicked: Hypr.dispatch(Hypr.usingLua ? `hl.dsp.window.kill({ window = "${root.addr}" })` : `killwindow ${root.addr}`)
+            onClicked: Hypr.dispatch(`killwindow ${root.addr}`)
         }
     }
 

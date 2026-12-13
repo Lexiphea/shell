@@ -20,12 +20,6 @@ ProgressBar {
     property color fgColour: Colours.palette.m3primary
     property color bgColour: Colours.palette.m3secondaryContainer
 
-    property bool wavy
-    property bool wavePaused
-    property int waveFrequency: 6
-    property real waveAmplitude: 0.5
-    property int waveDuration: 1000
-
     property int indeterminateAnimState: StyledProgressBar.Stopped
 
     function toBounds(startFrac: real, endFrac: real, gapSize: real): point {
@@ -97,13 +91,13 @@ ProgressBar {
                 id: remaining
 
                 anchors.right: parent.right
-                implicitWidth: parent.width - wave.implicitWidth - Tokens.spacing.extraSmall
+                implicitWidth: parent.width - fill.implicitWidth - Tokens.spacing.extraSmall
             }
 
             Line {
                 property real implicitSize
 
-                Component.onCompleted: implicitSize = Qt.binding(() => parent.width - wave.implicitWidth < parent.height ? parent.height : 4)
+                Component.onCompleted: implicitSize = Qt.binding(() => parent.width - fill.implicitWidth < parent.height ? parent.height : 4)
 
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
@@ -122,10 +116,11 @@ ProgressBar {
                 }
             }
 
-            Wave {
-                id: wave
+            Line {
+                id: fill
 
                 anchors.left: parent.left
+                color: root.fgColour
                 Component.onCompleted: implicitWidth = Qt.binding(() => parent.width * root.visualPosition)
 
                 Behavior on implicitWidth {
@@ -177,13 +172,10 @@ ProgressBar {
             Instantiator {
                 model: manager.activeIndicators
 
-                delegate: Wave {
+                delegate: Line {
                     required property LinearIndicatorSegment modelData
-                    readonly property point bounds: root.toBounds(modelData.startFraction, modelData.endFraction, modelData.gapSize / 2)
 
-                    x: bounds.x
-                    implicitWidth: bounds.y - bounds.x
-
+                    bounds: root.toBounds(modelData.startFraction, modelData.endFraction, modelData.gapSize / 2)
                     color: root.fgColour
                 }
 
@@ -208,39 +200,5 @@ ProgressBar {
 
         radius: Tokens.rounding.full
         color: root.bgColour
-    }
-
-    component Wave: WavyLine {
-        id: wave
-
-        anchors.verticalCenter: parent.verticalCenter
-        implicitHeight: lineWidth * amplitudeMultiplier * 2 + lineWidth
-
-        lineWidth: parent.height
-        amplitudeMultiplier: root.wavy ? root.waveAmplitude : 0
-        frequency: root.waveFrequency
-        startX: x
-        fullLength: parent.width
-        color: root.fgColour
-
-        Anim on waveProgress {
-            running: true
-            paused: wave.amplitudeMultiplier === 0 || root.wavePaused
-            from: 0
-            to: 1
-            duration: root.waveDuration
-            easing.type: Easing.Linear
-            loops: Animation.Infinite
-        }
-
-        Behavior on amplitudeMultiplier {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
-
-        Behavior on color {
-            CAnim {}
-        }
     }
 }

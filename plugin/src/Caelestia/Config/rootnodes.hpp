@@ -8,6 +8,7 @@
 #include "borderconfig.hpp"
 #include "common.hpp"
 #include "dashboardconfig.hpp"
+#include "focusglowconfig.hpp"
 #include "font.hpp"
 #include "generalconfig.hpp"
 #include "launcherconfig.hpp"
@@ -35,6 +36,7 @@ class ConfigRoot : public settings::RootNode {
     CONFIG_SUBOBJECT(BarConfig, bar)
     CONFIG_SUBOBJECT(BorderConfig, border)
     CONFIG_SUBOBJECT(DashboardConfig, dashboard)
+    CONFIG_SUBOBJECT(FocusGlowConfig, focusGlow)
     CONFIG_SUBOBJECT(LauncherConfig, launcher)
     CONFIG_SUBOBJECT(LockConfig, lock)
     CONFIG_SUBOBJECT(NexusConfig, nexus)
@@ -100,7 +102,7 @@ template <ConfigKind Kind> void Handler<Kind>::saveFailed(const QString& error, 
 
 } // namespace detail
 
-SETTINGS_SINGLETON_DECL(ConfigSingleton, ConfigRoot, GlobalConfig)
-SETTINGS_SINGLETON_DECL(TokensSingleton, TokensRoot, TokenConfig)
+SETTINGS_SINGLETON_DECL(ConfigSingleton, caelestia::shell::config::ConfigRoot, GlobalConfig)
+SETTINGS_SINGLETON_DECL(TokensSingleton, caelestia::shell::config::TokensRoot, TokenConfig)
 
 } // namespace caelestia::shell::config

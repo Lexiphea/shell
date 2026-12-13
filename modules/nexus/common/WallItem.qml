@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Caelestia.Components
 import Caelestia.Config
 import qs.components
 import qs.components.controls
@@ -25,13 +26,17 @@ Item {
         anchors.fill: parent
         spacing: Tokens.spacing.small
 
-        ClipRect {
+        Item {
             id: imgWrapper
 
             Layout.fillWidth: true
             implicitHeight: width
-            radius: Tokens.rounding.largeIncreased
-            color: Colours.tPalette.m3surfaceContainer
+
+            StyledRect {
+                anchors.fill: parent
+                radius: Tokens.rounding.largeIncreased
+                color: Colours.tPalette.m3surfaceContainer
+            }
 
             Loader {
                 anchors.centerIn: parent
@@ -62,10 +67,12 @@ Item {
                 }
             }
 
+            // Masked directly below, as ClipRect would render every tile into an offscreen texture of its own
             CachingImage {
                 id: img
 
                 anchors.fill: parent
+                visible: false
                 retainWhileLoading: true
                 // Rounded up to 128px steps: tracking the exact layout size would queue a full decode of the
                 // source for every size the tile passes through while laying out
@@ -80,6 +87,16 @@ Item {
                         type: Anim.SlowEffects
                     }
                 }
+            }
+
+            RoundedMask {
+                anchors.fill: parent
+                source: img
+                opacity: img.opacity
+                topLeftRadius: Tokens.rounding.largeIncreased
+                topRightRadius: Tokens.rounding.largeIncreased
+                bottomRightRadius: Tokens.rounding.largeIncreased
+                bottomLeftRadius: Tokens.rounding.largeIncreased
             }
         }
 

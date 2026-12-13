@@ -4,6 +4,7 @@
 
 #include <aubio/aubio.h>
 
+#include "audiolibs.hpp"
 #include "audioprovider.hpp"
 
 namespace caelestia::shell::services {
@@ -19,14 +20,17 @@ signals:
     void beat(smpl_t bpm);
 
 protected:
+    void onStart() override;
     void process() override;
 
 private:
-    aubio_tempo_t* m_tempo;
-    fvec_t* m_in;
-    fvec_t* m_out;
+    const audiolibs::Aubio* m_aubio = nullptr;
+    aubio_tempo_t* m_tempo = nullptr;
+    fvec_t* m_in = nullptr;
+    fvec_t* m_out = nullptr;
     quint64 m_cursor = 0;
     quint32 m_filled = 0; // Samples gathered in m_in towards the next hop
+    int m_silentHops = 0;
 };
 
 class BeatTracker : public AudioProvider {

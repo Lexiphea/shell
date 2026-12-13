@@ -9,7 +9,6 @@ import qs.components
 import qs.components.controls
 import qs.services
 import qs.utils
-import qs.modules.nexus
 
 ItemList {
     id: root
@@ -127,10 +126,10 @@ ItemList {
                     network.currentSelected = true;
                     root.networkSelected(network.modelData);
                 } else {
-                    // Active network: open its detail/settings sub-page.
-                    root.nState.selectedNetworkSsid = network.modelData.ssid;
-                    root.nState.networkDetailsFromSaved = false;
-                    root.nState.openSubPage(3);
+                    root.nState.openSubPage("network", {
+                        ssid: network.modelData.ssid,
+                        closeWhenOutOfRange: true
+                    });
                 }
             }
 

@@ -5,7 +5,6 @@ import Caelestia
 import Caelestia.Config
 import qs.components
 import qs.services
-import qs.modules.drawers
 import qs.modules.nexus.common
 
 ConnectedRect {
@@ -88,9 +87,7 @@ ConnectedRect {
                     if (root.keepPopupAsChild)
                         return triggerArea;
 
-                    const win = QsWindow.window;
-                    const contentWin = win as ContentWindow; // If inside the drawer content window, put it inside the interaction wrapper so hover works
-                    return contentWin ? contentWin.interactionWrapper : (win as QsWindow).contentItem;
+                    return ShellState.popupParentFor(QsWindow.window);
                 }
                 anchors.fill: parent
                 enabled: popup.open

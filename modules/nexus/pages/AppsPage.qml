@@ -34,21 +34,21 @@ PageBase {
             first: true
             icon: "terminal"
             label: Tr.trCtx("Terminal", "default app category")
-            status: GlobalConfig.general.apps.terminal.join(" ")
+            status: Exec.toText(GlobalConfig.general.apps.terminal)
             onSelected: app => GlobalConfig.general.apps.terminal = app.command
         }
 
         DefaultRow {
             icon: "volume_up"
             label: Tr.trCtx("Audio", "default app category")
-            status: GlobalConfig.general.apps.audio.join(" ")
+            status: Exec.toText(GlobalConfig.general.apps.audio)
             onSelected: app => GlobalConfig.general.apps.audio = app.command
         }
 
         DefaultRow {
             icon: "play_circle"
             label: Tr.trCtx("Media playback", "default app category")
-            status: GlobalConfig.general.apps.playback.join(" ")
+            status: Exec.toText(GlobalConfig.general.apps.playback)
             onSelected: app => GlobalConfig.general.apps.playback = app.command
         }
 
@@ -56,7 +56,7 @@ PageBase {
             last: true
             icon: "folder"
             label: Tr.trCtx("File manager", "default app category")
-            status: GlobalConfig.general.apps.explorer.join(" ")
+            status: Exec.toText(GlobalConfig.general.apps.explorer)
             onSelected: app => GlobalConfig.general.apps.explorer = app.command
         }
 
@@ -71,7 +71,7 @@ PageBase {
             icon: "apps"
             text: Tr.tr("All apps")
             subtext: Tr.tr("Browse installed apps, set favourites and hidden")
-            onClicked: root.nState.openSubPage(1)
+            onClicked: root.nState.openSubPage("allApps")
         }
     }
 

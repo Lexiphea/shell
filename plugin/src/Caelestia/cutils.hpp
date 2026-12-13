@@ -4,6 +4,7 @@
 #include <qobject.h>
 #include <qqmlintegration.h>
 #include <qquickitem.h>
+#include <qtimer.h>
 #include <qvariant.h>
 
 namespace caelestia::shell {
@@ -17,9 +18,12 @@ class CUtils : public QObject {
     Q_PROPERTY(QString qtVersion READ qtVersion CONSTANT)
 
 public:
+    explicit CUtils(QObject* parent = nullptr);
+
     // No-op for declaring variable/expression dependencies in QML bindings
     Q_INVOKABLE static void dependency(const QVariant& value);
 
+    // Pass a directory ending in '/' to reuse identical grabs. onSaved receives the resulting file path.
     Q_INVOKABLE void saveItem(
         QQuickItem* target, const QUrl& path, const QJSValue& onSaved = {}, const QJSValue& onFailed = {});
     Q_INVOKABLE void saveItem(QQuickItem* target, const QUrl& path, const QRect& rect, const QJSValue& onSaved = {},
@@ -37,8 +41,20 @@ public:
     Q_INVOKABLE static QList<QQuickItem*> findChildren(QQuickItem* root, const QString& name);
     Q_INVOKABLE static QList<QQuickItem*> findChildrenMatching(QQuickItem* root, const QString& pattern);
 
+    // Gives memory back after a heavy surface closes: collects JS garbage, optionally drops compiled QML nothing uses
+    // any more (for rare windows like Nexus/Lock, not hover drawers whose re-compile adds open latency), and has
+    // jemalloc return its freed pages. Runs once things have been quiet for a while, as GC blocks the UI
+    Q_INVOKABLE void setPanelsActive(bool active);
+    Q_INVOKABLE void scheduleTrim(bool trimComponents = false);
+    Q_INVOKABLE void trimMemory(bool trimComponents = false);
+
     [[nodiscard]] static QString version();
     [[nodiscard]] static QString qtVersion();
+
+private:
+    QTimer m_trimTimer;
+    bool m_panelsActive = false;
+    bool m_trimComponents = false;
 };
 
 } // namespace caelestia::shell

@@ -18,6 +18,7 @@ ListView {
     signal itemMoved(from: int, to: int)
     signal itemRemoved(index: int)
     signal itemToggled(index: int, checked: bool)
+    signal itemClicked(index: int)
 
     function labelFor(item: var): string {
         return item.label;
@@ -214,6 +215,8 @@ ListView {
                 const idx = item.DelegateModel.itemsIndex;
                 if (idx !== item.pressIndex)
                     root.itemMoved(item.pressIndex, idx);
+                else if (Math.hypot(e.x - item.pressPos.x, e.y - item.pressPos.y) < Qt.styleHints.startDragDistance)
+                    root.itemClicked(idx);
             }
         }
 

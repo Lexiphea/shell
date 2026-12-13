@@ -12,6 +12,7 @@ Singleton {
     id: root
 
     property var ddcBuses: ({}) // Connector name -> I2C bus number
+    property var ddcProbed: ({}) // Connector names already covered by a ddcutil detect
     readonly property list<Monitor> monitors: variants.instances
     property bool appleDisplayPresent: false
 
@@ -50,9 +51,12 @@ Singleton {
         getMonitor("active")?.step(-1);
     }
 
+    // Probing takes ~0.5s of driver time, so only probe when a screen appears that hasn't been probed yet
     onMonitorsChanged: {
-        ddcBuses = {};
-        ddcTimer.restart();
+        if (Quickshell.screens.some(s => !root.ddcProbed[s.name]))
+            ddcTimer.restart();
+        if (!root.appleDisplayPresent && !asdbctlProc.running && Quickshell.screens.some(s => s.model.startsWith("StudioDisplay")))
+            asdbctlProc.running = true;
     }
 
     Variants {
@@ -64,7 +68,9 @@ Singleton {
     }
 
     Process {
-        running: true
+        id: asdbctlProc
+
+        running: Quickshell.screens.some(s => s.model.startsWith("StudioDisplay"))
         command: ["sh", "-c", "asdbctl get"] // To avoid warnings if asdbctl is not installed
         stdout: StdioCollector {
             onStreamFinished: root.appleDisplayPresent = text.trim().length > 0
@@ -77,7 +83,11 @@ Singleton {
         id: ddcTimer
 
         interval: 1000
-        onTriggered: ddcProc.running = true
+        onTriggered: {
+            for (const s of Quickshell.screens)
+                root.ddcProbed[s.name] = true;
+            ddcProc.running = true;
+        }
     }
 
     Process {
@@ -86,7 +96,8 @@ Singleton {
         command: ["ddcutil", "detect", "--brief"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const buses = {};
+                // Merge, as screens unplugged since their probe are left out but won't be probed again
+                const buses = Object.assign({}, root.ddcBuses);
                 for (const d of text.trim().split("\n\n").filter(d => d.startsWith("Display "))) {
                     const connector = d.match(/DRM connector:\s+(.*)/)[1].replace(/^card\d+-/, ""); // strip "card1-"
                     buses[connector] = d.match(/I2C bus:[ ]*\/dev\/i2c-([0-9]+)/)[1];

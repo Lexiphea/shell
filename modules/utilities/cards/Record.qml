@@ -17,6 +17,7 @@ StyledRect {
     required property var props
     required property ScreenState screenState
     readonly property list<string> soundArgs: props.recordingSound ? ["-s"] : []
+    property bool pickingWindow
     readonly property real nonAnimHeight: btnLayout.implicitHeight + listOrControls.implicitHeight + layout.spacing + layout.anchors.margins * 2
 
     implicitHeight: layout.implicitHeight + layout.anchors.margins * 2
@@ -26,6 +27,14 @@ StyledRect {
 
     Ref {
         service: Recorder
+    }
+
+    Connections {
+        function onRunningChanged(): void {
+            root.pickingWindow = false;
+        }
+
+        target: Recorder
     }
 
     ColumnLayout {
@@ -105,7 +114,7 @@ StyledRect {
                         icon: "select_window"
                         text: Tr.tr("Record window")
                         activeText: Tr.trCtx("Window", "recording mode")
-                        onClicked: Recorder.start(root.soundArgs, true)
+                        onClicked: root.pickingWindow = !root.pickingWindow
                     }
                 ]
             }
@@ -125,12 +134,12 @@ StyledRect {
         Loader {
             id: listOrControls
 
-            property bool running: Recorder.running
+            property string view: Recorder.running ? "controls" : root.pickingWindow ? "windows" : "recordings"
 
             asynchronous: true
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
-            sourceComponent: running ? recordingControls : recordingList
+            sourceComponent: view === "controls" ? recordingControls : view === "windows" ? windowList : recordingList
             clip: Layout.preferredHeight < implicitHeight
 
             Behavior on Layout.preferredHeight {
@@ -141,7 +150,7 @@ StyledRect {
                 Anim {}
             }
 
-            Behavior on running {
+            Behavior on view {
                 SequentialAnimation {
                     Anim {
                         target: listOrControls
@@ -184,6 +193,15 @@ StyledRect {
         RecordingList {
             props: root.props
             screenState: root.screenState
+        }
+    }
+
+    Component {
+        id: windowList
+
+        WindowList {
+            onPicked: address => Recorder.start([...root.soundArgs, "-w", address])
+            onCancelled: root.pickingWindow = false
         }
     }
 

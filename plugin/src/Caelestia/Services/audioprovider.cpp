@@ -23,11 +23,19 @@ AudioProcessor::~AudioProcessor() {
 
 void AudioProcessor::init() {
     m_timer = new QTimer(this);
-    m_timer->setInterval(static_cast<int>(ac::k_chunkSize * 1000.0 / ac::k_sampleRate));
+    setIdle(false);
     connect(m_timer, &QTimer::timeout, this, &AudioProcessor::process);
 }
 
+void AudioProcessor::setIdle(bool idle) {
+    m_timer->setInterval(idle ? 100 : static_cast<int>(ac::k_chunkSize * 1000.0 / ac::k_sampleRate));
+}
+
 void AudioProcessor::start() {
+    if (!m_timer) {
+        init();
+    }
+    onStart();
     QMetaObject::invokeMethod(&AudioCollector::instance(), &AudioCollector::ref, Qt::QueuedConnection, this);
     if (m_timer) {
         m_timer->start();
@@ -50,19 +58,29 @@ AudioProvider::~AudioProvider() {
     if (m_thread) {
         m_thread->quit();
         m_thread->wait();
+    } else {
+        delete m_processor;
     }
 }
 
 void AudioProvider::init() {
     if (!m_processor) {
         qCWarning(lcAp) << "init: attempted to init with no processor set";
+    }
+}
+
+bool AudioProvider::isThreadRunning() const {
+    return m_thread != nullptr;
+}
+
+void AudioProvider::ensureThread() {
+    if (m_thread || !m_processor) {
         return;
     }
 
     m_thread = new QThread(this);
     m_processor->moveToThread(m_thread);
 
-    connect(m_thread, &QThread::started, m_processor, &AudioProcessor::init);
     connect(m_thread, &QThread::finished, m_processor, &AudioProcessor::deleteLater);
     connect(m_thread, &QThread::finished, m_thread, &QThread::deleteLater);
 
@@ -72,13 +90,14 @@ void AudioProvider::init() {
 void AudioProvider::start() {
     if (m_processor) {
         AudioCollector::instance(); // Create instance on main thread
-        QMetaObject::invokeMethod(m_processor, &AudioProcessor::start);
+        ensureThread();
+        QMetaObject::invokeMethod(m_processor, &AudioProcessor::start, Qt::QueuedConnection);
     }
 }
 
 void AudioProvider::stop() {
-    if (m_processor) {
-        QMetaObject::invokeMethod(m_processor, &AudioProcessor::stop);
+    if (m_processor && m_thread) {
+        QMetaObject::invokeMethod(m_processor, &AudioProcessor::stop, Qt::QueuedConnection);
     }
 }
 

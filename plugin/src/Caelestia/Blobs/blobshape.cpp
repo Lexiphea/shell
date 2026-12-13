@@ -153,11 +153,6 @@ bool BlobShape::isExcluded(const BlobShape* other) const {
     return false;
 }
 
-bool BlobShape::isCornerExcluded(const BlobShape* other) const {
-    Q_UNUSED(other);
-    return false;
-}
-
 void BlobShape::cornerRadii(float out[4]) const {
     const auto maxR = static_cast<float>(std::min(width(), height())) * 0.5f;
     const auto r = std::min(static_cast<float>(m_radius), maxR);
@@ -195,7 +190,8 @@ void BlobShape::updatePolish() {
     collectNearbyRects(pad, rectShapes);
     computeExcludeMasks(rectShapes);
     cacheInvertedRect(pad);
-    applyCornerFill(pad, rectShapes);
+    precomputeBorderData(pad);
+    applyCornerFill(pad);
 }
 
 QRectF BlobShape::localPaddedRect(float pad) const {
@@ -317,7 +313,9 @@ bool BlobShape::isNearInvertedBorder(const QRectF& inner, qreal margin) const {
 
 void BlobShape::cacheInvertedRect(float pad) {
     m_cachedHasInverted = false;
+    m_cachedHasAnySink = false;
     m_cachedInvertedRadius = 0;
+    m_cachedKFrame = 1.0f;
     memset(m_cachedInvertedOuter, 0, sizeof(m_cachedInvertedOuter));
     memset(m_cachedInvertedInner, 0, sizeof(m_cachedInvertedInner));
 
@@ -346,20 +344,57 @@ void BlobShape::cacheInvertedRect(float pad) {
     toCentreHalf(inner, m_cachedInvertedInner);
 }
 
-void BlobShape::accumulateNeighbourFill(qsizetype index, const RectShapes& rectShapes, const float cornerX[4],
-    const float cornerY[4], float smoothFactor, float factors[4]) const {
+void BlobShape::precomputeBorderData(float smoothFactor) {
+    m_cachedHasAnySink = false;
+    m_cachedKFrame = 1.0f;
+    if (!m_cachedHasInverted)
+        return;
+
+    const float innerTop = m_cachedInvertedInner[1] - m_cachedInvertedInner[3];
+    const float innerBot = m_cachedInvertedInner[1] + m_cachedInvertedInner[3];
+    const float innerLeft = m_cachedInvertedInner[0] - m_cachedInvertedInner[2];
+    const float innerRight = m_cachedInvertedInner[0] + m_cachedInvertedInner[2];
+    const float outerTop = m_cachedInvertedOuter[1] - m_cachedInvertedOuter[3];
+    const float outerBot = m_cachedInvertedOuter[1] + m_cachedInvertedOuter[3];
+    const float outerLeft = m_cachedInvertedOuter[0] - m_cachedInvertedOuter[2];
+    const float outerRight = m_cachedInvertedOuter[0] + m_cachedInvertedOuter[2];
+    const float minThick =
+        std::min({ innerTop - outerTop, outerBot - innerBot, innerLeft - outerLeft, outerRight - innerRight });
+    m_cachedKFrame = std::clamp(std::min(smoothFactor, minThick - 1.0f), 1.0f, smoothFactor);
+    const float preOff = smoothFactor * (2.0f - std::sqrt(2.0f)) * 0.5f;
+
+    for (auto& r : m_cachedRects) {
+        const float distY0 = (r.cy + r.screenHalfY) - innerTop;
+        const float distY1 = innerBot - (r.cy - r.screenHalfY);
+        const float distX0 = (r.cx + r.screenHalfX) - innerLeft;
+        const float distX1 = innerRight - (r.cx - r.screenHalfX);
+
+        r.yProx = 1.0f - std::min(cpuSmoothstep(0.0f, smoothFactor, distY0), cpuSmoothstep(0.0f, smoothFactor, distY1));
+        r.xProx = 1.0f - std::min(cpuSmoothstep(0.0f, smoothFactor, distX0), cpuSmoothstep(0.0f, smoothFactor, distX1));
+
+        const float topPen = std::clamp(innerTop - (r.cy + r.screenHalfY) - preOff, 0.0f, innerTop - outerTop);
+        const float botPen = std::clamp((r.cy - r.screenHalfY) - innerBot - preOff, 0.0f, outerBot - innerBot);
+        const float leftPen = std::clamp(innerLeft - (r.cx + r.screenHalfX) - preOff, 0.0f, innerLeft - outerLeft);
+        const float rightPen = std::clamp((r.cx - r.screenHalfX) - innerRight - preOff, 0.0f, outerRight - innerRight);
+
+        if (std::max({ topPen, botPen, leftPen, rightPen }) > 0.0f) {
+            r.hasSink = 1.0f;
+            m_cachedHasAnySink = true;
+        } else {
+            r.hasSink = 0.0f;
+        }
+    }
+}
+
+void BlobShape::accumulateNeighbourFill(
+    qsizetype index, const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const {
     const auto rectCount = m_cachedRects.size();
     const quint32 excludeMask = m_cachedRects[index].excludeMask;
-    const BlobShape* si = rectShapes[index];
 
     for (qsizetype j = 0; j < rectCount; ++j) {
         if (j == index)
             continue;
         if (excludeMask & (1u << static_cast<quint32>(j)))
-            continue;
-
-        const BlobShape* sj = rectShapes[j];
-        if (si->isCornerExcluded(sj) || sj->isCornerExcluded(si))
             continue;
 
         // Square each corner only near rj's edge; keep full radius far outside AND
@@ -385,7 +420,7 @@ void BlobShape::accumulateInvertedFill(
     }
 }
 
-void BlobShape::applyCornerFill(float smoothFactor, const RectShapes& rectShapes) {
+void BlobShape::applyCornerFill(float smoothFactor) {
     // Pre-computes effective per-corner radii (moves O(N^2) work from GPU to CPU)
     constexpr float k_minR = 2.0f;
     const bool cornerFill = m_group->cornerFill();
@@ -398,7 +433,7 @@ void BlobShape::applyCornerFill(float smoothFactor, const RectShapes& rectShapes
 
         float factors[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         if (cornerFill) {
-            accumulateNeighbourFill(i, rectShapes, cornerX, cornerY, smoothFactor, factors);
+            accumulateNeighbourFill(i, cornerX, cornerY, smoothFactor, factors);
             if (m_cachedHasInverted)
                 accumulateInvertedFill(cornerX, cornerY, smoothFactor, factors);
         }
@@ -414,7 +449,7 @@ void BlobShape::applyCornerFill(float smoothFactor, const RectShapes& rectShapes
 QSGNode* BlobShape::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) {
     Q_UNUSED(data);
 
-    if (!m_group) {
+    if (!m_group || (!isInvertedRect() && m_cachedMyIndex < 0)) {
         delete oldNode;
         return nullptr;
     }
@@ -464,8 +499,10 @@ void BlobShape::updateMaterial(QSGGeometryNode* node) const {
     material->m_smoothFactor = static_cast<float>(m_group->smoothing());
     material->m_myIndex = m_cachedMyIndex;
     material->m_color = m_group->color();
-    material->m_hasInverted = m_cachedHasInverted ? 1 : 0;
+    material->m_replaceUnderneath = m_group->replaceUnderneath();
+    material->m_hasInverted = m_cachedHasInverted ? (m_cachedHasAnySink ? 2 : 1) : 0;
     material->m_invertedRadius = m_cachedInvertedRadius;
+    material->m_kFrame = m_cachedKFrame;
     memcpy(material->m_invertedOuter, m_cachedInvertedOuter, sizeof(m_cachedInvertedOuter));
     memcpy(material->m_invertedInner, m_cachedInvertedInner, sizeof(m_cachedInvertedInner));
 

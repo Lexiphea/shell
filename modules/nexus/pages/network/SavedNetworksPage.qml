@@ -16,7 +16,7 @@ PageBase {
     title: Tr.tr("Saved networks")
     isSubPage: true
 
-    Component.onCompleted: Nmcli.loadSavedConnections(() => {})
+    Component.onCompleted: Nmcli.loadSavedConnections()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -55,11 +55,9 @@ PageBase {
                 bottomRightRadius: index === savedList?.list.count - 1 ? Tokens.rounding.extraLarge : radius
                 anchors.fill: undefined
 
-                onClicked: {
-                    root.nState.selectedNetworkSsid = saved.modelData;
-                    root.nState.networkDetailsFromSaved = true;
-                    root.nState.openSubPage(3); // Shared network detail/edit sub-page
-                }
+                onClicked: root.nState.openSubPage("network", {
+                    ssid: saved.modelData
+                })
 
                 RowLayout {
                     id: savedLayout

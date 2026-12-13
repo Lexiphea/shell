@@ -226,6 +226,30 @@ QQmlListProperty<FileSystemEntry> FileSystemModel::entries() {
     return { this, &m_entries };
 }
 
+void FileSystemModel::loadSync() {
+    if (m_path.isEmpty())
+        return;
+
+    for (auto& future : m_futures)
+        future.cancel();
+    m_futures.clear();
+
+    QSet<QString> oldPaths;
+    for (const auto& entry : std::as_const(m_entries))
+        oldPaths << entry->path();
+
+    const QPromise<PathDiff> promise;
+    const auto flags = m_recursive ? QDirIterator::Subdirectories : QDirIterator::NoIteratorFlags;
+    const auto newPaths = scanDir(m_path, filtersFor(m_filter, m_nameFilters, m_showHidden), flags, promise);
+    if (!newPaths)
+        return;
+
+    const auto removed = oldPaths - *newPaths;
+    const auto added = *newPaths - oldPaths;
+    if (!removed.isEmpty() || !added.isEmpty())
+        applyChanges(removed, added);
+}
+
 void FileSystemModel::watchDirIfRecursive(const QString& path) {
     if (m_recursive && m_watchChanges) {
         const auto currentDir = m_dir;
@@ -252,7 +276,19 @@ void FileSystemModel::watchDirIfRecursive(const QString& path) {
     }
 }
 
+void FileSystemModel::classBegin() {
+    m_parsing = true;
+}
+
+void FileSystemModel::componentComplete() {
+    m_parsing = false;
+    update();
+}
+
 void FileSystemModel::update() {
+    if (m_parsing)
+        return;
+
     updateWatcher();
     updateEntries();
 }

@@ -20,6 +20,7 @@ Variants {
         ContentWindow {
             id: content
 
+            modelData: scope.modelData
             screen: scope.modelData
         }
     }

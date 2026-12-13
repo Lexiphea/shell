@@ -3,16 +3,13 @@
 #include <qfileinfo.h>
 #include <qimage.h>
 #include <qmutex.h>
-#include <qobject.h>
 #include <qset.h>
 #include <qsize.h>
 #include <qstring.h>
 
 namespace caelestia::shell::images {
 
-class ImageCacher : public QObject {
-    Q_OBJECT
-
+class ImageCacher {
 public:
     enum class FillMode : quint8 {
         Crop,
@@ -29,7 +26,7 @@ public:
     void schedule(const QString& cachePath, const QImage& image);
 
 private:
-    explicit ImageCacher(QObject* parent = nullptr);
+    ImageCacher() = default;
 
     static void runJob(const QString& cachePath, const QImage& image);
 

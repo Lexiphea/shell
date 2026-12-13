@@ -1,4 +1,3 @@
-import "media"
 import QtQuick
 import QtQuick.Layouts
 import M3Shapes
@@ -6,6 +5,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.services
+import qs.modules.dashboard.media
 
 Item {
     id: root
@@ -15,8 +15,15 @@ Item {
     implicitWidth: Tokens.sizes.dashboard.mediaTabWidth
     implicitHeight: Tokens.sizes.dashboard.mediaTabHeight
 
-    BackgroundShapes {
+    // Rounded on its own, as the dashboard only rounds its tabs while sliding between them
+    ClipRect {
         anchors.fill: parent
+        radius: Tokens.rounding.large
+        masked: root.visible
+
+        BackgroundShapes {
+            anchors.fill: parent
+        }
     }
 
     RowLayout {

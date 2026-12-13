@@ -2,33 +2,35 @@ import QtQuick
 import QtQuick.Controls
 import Caelestia.Config
 import qs.components
-import qs.modules.nexus
 
 StackView {
     id: root
 
     required property NexusState nState
-    default property list<Component> pages
+    default property list<SubPage> pages // The first one is the page itself
     readonly property int animMovement: Tokens.padding.extraExtraLarge * 2
 
-    function openSubPage(idx: int, immediate: bool): void {
-        const page = pages[idx];
-        if (page) {
-            push(page, {
-                nState
-            }, immediate ? StackView.Immediate : StackView.PushTransition);
+    function openSubPage(subPage: var, immediate: bool): void {
+        const entry = pages.find(p => p.name === subPage.name);
+        if (entry) {
+            push(entry.page, Object.assign({
+                nState,
+                isSubPage: true
+            }, subPage.props), immediate ? StackView.Immediate : StackView.PushTransition);
         } else {
-            console.warn(logCat, "Attempted to open invalid sub-page index", idx);
-            nState.closeSubPage();
+            console.warn(logCat, "Attempted to open unknown sub-page", subPage.name);
+            nState.subPages.pop(); // Nothing was pushed for it, so there is no page to close
         }
     }
 
     clip: busy
 
     Component.onCompleted: {
-        openSubPage(0, true);
-        for (const page of nState.subPageIdxStack)
-            openSubPage(page, true);
+        push(pages[0].page, {
+            nState
+        }, StackView.Immediate);
+        for (const subPage of nState.subPages)
+            openSubPage(subPage, true);
     }
 
     pushEnter: Transition {
@@ -105,12 +107,12 @@ StackView {
     }
 
     Connections {
-        function onSubPageOpened(idx: int): void {
-            root.openSubPage(idx, false);
+        function onSubPageOpened(subPage: var): void {
+            root.openSubPage(subPage, false);
         }
 
         function onSubPageClosed(): void {
-            if (root.depth < root.nState.subPageIdxStack.length) {
+            if (root.depth < root.nState.subPages.length) {
                 console.log(logCat, "Attempted to close page while depth < stack depth. Ignoring.");
                 return;
             }

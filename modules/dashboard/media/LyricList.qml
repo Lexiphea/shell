@@ -17,9 +17,11 @@ Item {
 
     // Funny binding hack to make lyrics update
     readonly property var _: {
+        if (!root.visible)
+            return;
         const p = Players.active;
         if (p)
-            Lyrics.setTrack(p.trackArtist, p.trackTitle, p.trackAlbum, p.length);
+            Lyrics.setTrack(p.trackArtist, p.trackTitle, p.trackAlbum, p.lengthSupported ? p.length : 0);
         else
             Lyrics.clearTrack();
     }
@@ -27,14 +29,14 @@ Item {
     readonly property real fadeAmount: 0.1
     property list<string> lyricList: Lyrics.lyrics
 
-    layer.enabled: true
+    layer.enabled: root.visible
     layer.effect: Mask {
         maskSource: mask
 
         Rectangle {
             id: mask
 
-            layer.enabled: true
+            layer.enabled: root.visible
             visible: false
             implicitWidth: root.width
             implicitHeight: root.height

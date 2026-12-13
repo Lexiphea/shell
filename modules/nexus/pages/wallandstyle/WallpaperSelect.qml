@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
@@ -18,6 +19,8 @@ PageBase {
 
     title: Tr.tr("Wallpapers")
     isSubPage: true
+
+    Component.onCompleted: Wallpapers.ensureLoaded()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -74,18 +77,31 @@ PageBase {
             font: Tokens.font.title.small
         }
 
-        GridLayout {
+        // Rows are built as they scroll into view: one tile per wallpaper up front stalls the page on large libraries
+        LazyListView {
+            id: localWalls
+
+            readonly property int perRow: Config.nexus.wallpapersPerRow
+            readonly property real columnSpacing: Tokens.spacing.large
+            readonly property real tileWidth: (width - columnSpacing * (perRow - 1)) / perRow
+
             Layout.fillWidth: true
-            visible: localWalls.count > 0
+            visible: count > 0
+            implicitHeight: contentHeight
+            spacing: Tokens.spacing.medium
+            // A square tile plus roughly its label
+            estimatedHeight: tileWidth + Tokens.font.label.small.pointSize * 3
+            asynchronous: true
+            cacheBuffer: root.flickable.height
 
-            columns: Config.nexus.wallpapersPerRow
-            rowSpacing: Tokens.spacing.medium
-            columnSpacing: Tokens.spacing.large
+            useCustomViewport: true
+            viewport: {
+                tWatcher.transform;
+                return Qt.rect(0, root.flickable.contentY - mapToItem(root.flickable.contentItem, 0, 0).y, width, root.flickable.height);
+            }
 
-            Repeater {
-                id: localWalls
-
-                model: {
+            model: ScriptModel {
+                values: {
                     const walls = Wallpapers.list;
                     const baseDir = Paths.wallsdir;
                     const categories = {};
@@ -101,39 +117,66 @@ PageBase {
                     }
                     list.push(...Object.values(categories));
                     list.sort((a, b) => ((a.parentDir === baseDir) - (b.parentDir === baseDir)) || a.name.localeCompare(b.name));
-                    while (list.length < Config.nexus.wallpapersPerRow)
-                        list.push(null);
-                    return list;
+
+                    const rows = [];
+                    for (let i = 0; i < list.length; i += localWalls.perRow)
+                        rows.push(list.slice(i, i + localWalls.perRow));
+                    return rows;
                 }
+            }
 
-                WallItem {
-                    required property FileSystemEntry modelData
+            delegate: Component {
+                RowLayout {
+                    id: row
 
-                    // Empty placeholders for sizing
-                    opacity: modelData ? 1 : 0
-                    enabled: modelData
+                    required property var modelData
 
-                    source: String(modelData?.path ?? "")
-                    text: {
-                        if (!modelData)
-                            return "";
+                    // A new row has no tile heights until its layout runs, and the page would jump by that much
+                    LazyListView.preferredHeight: implicitHeight > localWalls.tileWidth ? implicitHeight : localWalls.estimatedHeight
+                    spacing: localWalls.columnSpacing
 
-                        if (modelData.parentDir !== Paths.wallsdir) {
-                            const category = Wallpapers.getCategoryFor(modelData);
-                            return category.slice(0, 1).toUpperCase() + category.slice(1);
-                        }
-                        return modelData.name;
-                    }
-                    onClicked: {
-                        if (modelData.parentDir !== Paths.wallsdir) {
-                            root.nState.selectedWallpaperCategory = Wallpapers.getCategoryFor(modelData);
-                            root.nState.openSubPage(2); // Category page
-                        } else {
-                            Wallpapers.setWallpaper(modelData.path);
-                            root.nState.closeSubPage();
+                    Repeater {
+                        model: localWalls.perRow
+
+                        WallItem {
+                            required property int index
+                            readonly property FileSystemEntry entry: row.modelData[index] ?? null
+
+                            // Empty placeholders for sizing
+                            opacity: entry ? 1 : 0
+                            enabled: entry
+
+                            source: String(entry?.path ?? "")
+                            text: {
+                                if (!entry)
+                                    return "";
+
+                                if (entry.parentDir !== Paths.wallsdir) {
+                                    const category = Wallpapers.getCategoryFor(entry);
+                                    return category.slice(0, 1).toUpperCase() + category.slice(1);
+                                }
+                                return entry.name;
+                            }
+                            onClicked: {
+                                if (entry.parentDir !== Paths.wallsdir) {
+                                    root.nState.openSubPage("wallpaperCategory", {
+                                        category: Wallpapers.getCategoryFor(entry)
+                                    });
+                                } else {
+                                    Wallpapers.setWallpaper(entry.path);
+                                    root.nState.closeSubPage();
+                                }
+                            }
                         }
                     }
                 }
+            }
+
+            TransformWatcher {
+                id: tWatcher
+
+                a: root.flickable.contentItem
+                b: localWalls
             }
         }
 

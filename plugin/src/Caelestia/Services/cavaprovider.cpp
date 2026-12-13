@@ -3,13 +3,13 @@
 #include <qdir.h>
 #include <qfile.h>
 #include <qloggingcategory.h>
+#include <qstandardpaths.h>
 
-#include <cava/cavacore.h>
-#include <fftw3.h>
-
+#include <algorithm>
 #include <cstddef>
 
 #include "audiocollector.hpp"
+#include "audiolibs.hpp"
 #include "audioprovider.hpp"
 
 namespace {
@@ -19,11 +19,9 @@ Q_LOGGING_CATEGORY(lcCava, "caelestia.services.cava", QtInfoMsg)
 using Qt::StringLiterals::operator""_s;
 
 QByteArray wisdomPath() {
-    QString cache = qEnvironmentVariable("XDG_CACHE_HOME");
-    if (cache.isEmpty())
-        cache = QDir::homePath() + u"/.cache"_s;
-    QDir().mkpath(cache + u"/caelestia"_s);
-    return QFile::encodeName(cache + u"/caelestia/fftw-wisdom"_s);
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/caelestia"_s;
+    QDir().mkpath(dir);
+    return QFile::encodeName(dir + u"/fftw-wisdom"_s);
 }
 
 } // namespace
@@ -33,7 +31,7 @@ namespace caelestia::shell::services {
 CavaProcessor::CavaProcessor(QObject* parent)
     : AudioProcessor(parent)
     , m_plan(nullptr)
-    , m_in(new double[ac::k_bufferSize])
+    , m_in(nullptr)
     , m_out(nullptr)
     , m_bars(0) {};
 
@@ -42,37 +40,76 @@ CavaProcessor::~CavaProcessor() {
     delete[] m_in;
 }
 
+void CavaProcessor::onStart() {
+    m_started = true;
+    if (!m_in) {
+        m_in = new double[ac::k_bufferSize];
+    }
+    if (m_bars > 0 && !m_plan) {
+        initPlan();
+    }
+}
+
 void CavaProcessor::process() {
-    if (!m_plan) {
+    if (!m_plan || !m_in) {
         return;
     }
 
     // cava keeps its own window and wants only the new samples. With none it still lets the bars fall
     const int count = static_cast<int>(AudioCollector::instance().readNew(m_in, ac::k_bufferSize, m_cursor));
-    cava_execute(m_in, count, m_out, m_plan);
+
+    // Once silence has let the bars fall, more of it changes nothing, so skip cava and poll slower until sound returns
+    const bool settled = m_values.size() == m_bars && std::ranges::all_of(m_values, [](double value) {
+        return value < 1e-3;
+    }) && std::all_of(m_in, m_in + count, [](double sample) {
+        return sample == 0.0;
+    });
+    setIdle(settled);
+    if (settled) {
+        return;
+    }
+
+    m_cava->execute(m_in, count, m_out, m_plan);
 
     // Apply monstercat filter
-    QVector<double> values(m_bars);
+    m_scratch.resize(m_bars);
 
     // Left to right pass
     const double inv = 1.0 / 1.5;
     double carry = 0.0;
     for (int i = 0; i < m_bars; ++i) {
         carry = std::max(m_out[i], carry * inv);
-        values[i] = carry;
+        m_scratch[i] = carry;
     }
 
     // Right to left pass and combine
     carry = 0.0;
     for (int i = m_bars - 1; i >= 0; --i) {
         carry = std::max(m_out[i], carry * inv);
-        values[i] = std::max(values[i], carry);
+        m_scratch[i] = std::max(m_scratch[i], carry);
     }
 
     // Update values
-    if (values != m_values) {
-        m_values = std::move(values);
+    if (m_scratch != m_values) {
+        m_values = m_scratch;
         emit valuesChanged(m_values);
+    }
+}
+
+void CavaProcessor::initPlan() {
+    cleanup();
+    if (!m_cava) {
+        m_cava = audiolibs::cava();
+    }
+    if (m_bars > 0 && m_cava) {
+        // cava plans its FFTs with FFTW_MEASURE, which times candidate algorithms for ~0.3s of CPU on every start.
+        // FFTW wisdom keeps the winners, so only the first start measures. Nothing else here uses double precision FFTW
+        const QByteArray wisdom = wisdomPath();
+        m_cava->importWisdom(wisdom.constData());
+        m_plan = m_cava->init(m_bars, ac::k_sampleRate, 1, 1, 0.85, 50, 10000);
+        m_cava->exportWisdom(wisdom.constData());
+        m_out = new double[static_cast<size_t>(m_bars)];
+        m_scratch.resize(m_bars);
     }
 }
 
@@ -82,21 +119,14 @@ void CavaProcessor::setBars(int bars) {
     }
 
     m_bars = bars;
-    cleanup();
-    if (m_bars > 0) {
-        // cava plans its FFTs with FFTW_MEASURE, which times candidate algorithms for ~0.3s of CPU on every start.
-        // FFTW wisdom keeps the winners, so only the first start measures. Nothing else here uses double precision FFTW
-        const QByteArray wisdom = wisdomPath();
-        fftw_import_wisdom_from_filename(wisdom.constData());
-        m_plan = cava_init(m_bars, ac::k_sampleRate, 1, 1, 0.85, 50, 10000);
-        fftw_export_wisdom_to_filename(wisdom.constData());
-        m_out = new double[static_cast<size_t>(m_bars)];
+    if (m_started) {
+        initPlan();
     }
 }
 
 void CavaProcessor::cleanup() {
     if (m_plan) {
-        cava_destroy(m_plan);
+        m_cava->destroy(m_plan);
         m_plan = nullptr;
     }
 
@@ -135,8 +165,12 @@ void CavaProvider::setBars(int bars) {
     emit barsChanged();
     emit valuesChanged();
 
-    QMetaObject::invokeMethod(
-        static_cast<CavaProcessor*>(m_processor), &CavaProcessor::setBars, Qt::QueuedConnection, bars);
+    if (isThreadRunning()) {
+        QMetaObject::invokeMethod(
+            static_cast<CavaProcessor*>(m_processor), &CavaProcessor::setBars, Qt::QueuedConnection, bars);
+    } else {
+        static_cast<CavaProcessor*>(m_processor)->setBars(bars);
+    }
 }
 
 QVector<double> CavaProvider::values() const {

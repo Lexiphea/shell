@@ -33,6 +33,7 @@ StyledListView {
             };
 
         const expr = forced ? query.slice(1) : query;
+        CUtils.dependency(Soulver.revision); // The answer arrives asynchronously, so re-run once it does
         const result = Soulver.eval(expr);
         if (!result || result.value === expr.trim())
             return {
@@ -117,17 +118,24 @@ StyledListView {
         id: calcEntry
     }
 
-    // Loads every app icon at the row size up front, so a new result doesn't stall typing on its first icon load
-    Repeater {
-        model: DesktopEntries.applications
+    // Loads every app icon at the row size up front once per unique icon size, so a new result doesn't stall typing
+    Loader {
+        readonly property int preloadSize: Math.round((Tokens.sizes.launcher.itemHeight - Tokens.padding.small * 2) * 0.8)
 
-        IconImage {
-            required property DesktopEntry modelData
+        active: Apps.isIconPreloadOwner(preloadSize, root)
+        Component.onDestruction: Apps.releaseIconPreloadOwner(preloadSize, root)
 
-            visible: false
-            asynchronous: true
-            implicitSize: (Tokens.sizes.launcher.itemHeight - Tokens.padding.small * 2) * 0.8
-            source: Quickshell.iconPath(modelData.icon, "image-missing")
+        sourceComponent: Repeater {
+            model: DesktopEntries.applications
+
+            IconImage {
+                required property DesktopEntry modelData
+
+                visible: false
+                asynchronous: true
+                implicitSize: (Tokens.sizes.launcher.itemHeight - Tokens.padding.small * 2) * 0.8
+                source: Quickshell.iconPath(modelData.icon, "image-missing")
+            }
         }
     }
 

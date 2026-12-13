@@ -48,7 +48,6 @@ protected:
 
     [[nodiscard]] virtual bool isInvertedRect() const;
     [[nodiscard]] virtual bool isExcluded(const BlobShape* other) const;
-    [[nodiscard]] virtual bool isCornerExcluded(const BlobShape* other) const;
 
     virtual void cornerRadii(float out[4]) const;
     virtual void updatePhysics();
@@ -66,11 +65,12 @@ protected:
     void computeExcludeMasks(const RectShapes& rectShapes);
     [[nodiscard]] bool isNearInvertedBorder(const QRectF& inner, qreal margin) const;
     void cacheInvertedRect(float pad);
-    void accumulateNeighbourFill(qsizetype index, const RectShapes& rectShapes, const float cornerX[4],
-        const float cornerY[4], float smoothFactor, float factors[4]) const;
+    void precomputeBorderData(float smoothFactor);
+    void accumulateNeighbourFill(
+        qsizetype index, const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const;
     void accumulateInvertedFill(
         const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const;
-    void applyCornerFill(float smoothFactor, const RectShapes& rectShapes);
+    void applyCornerFill(float smoothFactor);
     void updateMaterial(QSGGeometryNode* node) const;
     void markGroupDirty() const;
 
@@ -87,7 +87,9 @@ protected:
     float m_pendingDx = 0;
     float m_pendingDy = 0;
     bool m_cachedHasInverted = false;
+    bool m_cachedHasAnySink = false;
     float m_cachedInvertedRadius = 0;
+    float m_cachedKFrame = 1.0f;
     float m_cachedInvertedOuter[4] = {};
     float m_cachedInvertedInner[4] = {};
 };
