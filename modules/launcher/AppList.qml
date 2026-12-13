@@ -33,6 +33,7 @@ StyledListView {
             };
 
         const expr = forced ? query.slice(1) : query;
+        CUtils.dependency(Soulver.revision); // The answer arrives asynchronously, so re-run once it does
         const result = Soulver.eval(expr);
         if (!result || result.value === expr.trim())
             return {

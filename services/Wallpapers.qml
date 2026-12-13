@@ -4,7 +4,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Config
-import Caelestia.Images
 import Caelestia.Models
 import qs.services
 import qs.utils
@@ -25,9 +24,17 @@ Singleton {
     property bool previewColourLock
     property bool pendingPreviewClear
     property bool _scanRequested: false
-    // Decodes a video wallpaper once for every screen showing it
-    readonly property SharedVideo video: SharedVideo {
-        source: Images.isVideo(root.current) ? Qt.resolvedUrl(root.current) : ""
+    // Decodes a video wallpaper once for every screen showing it. Null until a video is used, as it loads Qt
+    // Multimedia and FFmpeg; then it stays, releasing its player while no video shows
+    readonly property var video: videoLoader.item
+    property bool videoUsed
+
+    // Loads the media backend ahead of the first video, so previewing one doesn't stall the UI
+    function preloadVideo(): void {
+        if (video)
+            video.preload();
+        else
+            videoUsed = true; // Preloads once loaded
     }
 
     function ensureLoaded(): void {
@@ -72,6 +79,10 @@ Singleton {
             Colours.showPreview = false;
     }
 
+    onCurrentChanged: {
+        if (Images.isVideo(current))
+            videoUsed = true;
+    }
     onPreviewColourLockChanged: {
         if (!previewColourLock && pendingPreviewClear) {
             pendingPreviewClear = false;
@@ -112,6 +123,16 @@ Singleton {
                 root.setWallpaper(root.fallback);
         }
         onLoadFailed: root.setWallpaper(root.fallback)
+    }
+
+    LazyLoader {
+        id: videoLoader
+
+        // Set only once needed, as LazyLoader compiles its source (and loads its imports) straight away. It only
+        // creates the item if it becomes active after the source is set
+        source: root.videoUsed ? Qt.resolvedUrl("WallpaperVideo.qml") : ""
+        active: source !== ""
+        onItemChanged: item?.preload() // qmllint disable missing-property
     }
 
     FileSystemModel {

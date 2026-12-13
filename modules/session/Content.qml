@@ -67,7 +67,8 @@ Column {
             playing: visible
             asynchronous: true
             speed: Config.general.sessionGifSpeed
-            source: Paths.absolutePath(Config.paths.sessionGif)
+            // The session menu stays loaded once closed, so only keep the gif open and decoded while it shows
+            source: visible ? Paths.absolutePath(Config.paths.sessionGif) : ""
             fillMode: AnimatedImage.PreserveAspectFit
         }
     }

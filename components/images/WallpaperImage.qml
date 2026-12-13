@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtMultimedia
 import qs.components
 import qs.services
 import qs.utils
@@ -98,27 +97,18 @@ Item {
             }
 
             Loader {
+                id: video
+
                 anchors.fill: parent
                 // The first frame shows until the backend is ready
-                active: Images.isVideo(img.path) && Wallpapers.video.ready
+                active: Images.isVideo(img.path) && (Wallpapers.video?.ready ?? false)
+                source: "WallpaperVideoOutput.qml" // Its own file, so only video wallpapers load Qt Multimedia
 
-                sourceComponent: VideoOutput {
-                    id: videoOut
-
-                    readonly property bool fed: img.path === root.source && root.playing
-
-                    function update(): void {
-                        if (fed)
-                            Wallpapers.video.addOutput(videoOut);
-                        else
-                            Wallpapers.video.removeOutput(videoOut);
-                    }
-
-                    fillMode: VideoOutput.PreserveAspectCrop
-
-                    onFedChanged: update()
-                    Component.onCompleted: update()
-                    Component.onDestruction: Wallpapers.video.removeOutput(videoOut)
+                Binding {
+                    target: video.item
+                    property: "fed"
+                    value: img.path === root.source && root.playing
+                    when: video.item !== null
                 }
             }
         }

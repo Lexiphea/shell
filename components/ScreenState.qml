@@ -3,7 +3,8 @@ import Quickshell
 PersistentProperties {
     required property ShellScreen modelData
 
-    // Set by ShellState once the monitor has had focus. Panels preload then and stay loaded, so moving between monitors doesn't rebuild them
+    // Set by ShellState while the monitor has focus, and for a minute after. Panels stay loaded meanwhile, so they open
+    // straight away and moving between monitors doesn't rebuild them
     property bool preload
 
     // Drawer visibilities

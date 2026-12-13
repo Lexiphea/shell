@@ -3,12 +3,11 @@
 #include <qdir.h>
 #include <qdiriterator.h>
 #include <qfile.h>
-#include <qlibrary.h>
 #include <qregularexpression.h>
 
-#include <mutex>
-#include <optional>
+#include <utility>
 
+#include "config/dashboardconfig.hpp"
 #include "config/rootnodes.hpp"
 #include "config/serviceconfig.hpp"
 #include "sensorslib.hpp"
@@ -137,103 +136,6 @@ const std::array<NameSource, 3>& nameSources() {
     return k_sources;
 }
 
-// NVML, the library nvidia-smi is built on. Loaded at runtime so the plugin builds and runs without the NVIDIA driver.
-// Querying an open handle takes ~0.2ms where starting nvidia-smi took ~15ms of CPU, most of it initialising NVML.
-// Its calls can block on the driver, so they only run on Gpu's NVML thread. The lock covers the brief overlap of two
-// Gpu instances while QML reloads
-class Nvml {
-public:
-    // Each reading is missing if the GPU doesn't support it
-    struct Sample {
-        std::optional<unsigned int> usage;
-        std::optional<unsigned int> temperature;
-    };
-
-    // Opens the first GPU, unless already open. False if the driver isn't there
-    bool open() {
-        const std::scoped_lock lock(m_mutex);
-        if (m_device) {
-            return true;
-        }
-        if (!m_lib.isLoaded()) {
-            m_lib.setFileNameAndVersion(u"nvidia-ml"_s, 1);
-            if (!m_lib.load()) {
-                return false;
-            }
-            m_init = reinterpret_cast<Init>(m_lib.resolve("nvmlInit_v2"));
-            m_shutdown = reinterpret_cast<Shutdown>(m_lib.resolve("nvmlShutdown"));
-            m_handleByIndex = reinterpret_cast<HandleByIndex>(m_lib.resolve("nvmlDeviceGetHandleByIndex_v2"));
-            m_utilization = reinterpret_cast<Utilization>(m_lib.resolve("nvmlDeviceGetUtilizationRates"));
-            m_temperature = reinterpret_cast<Temperature>(m_lib.resolve("nvmlDeviceGetTemperature"));
-        }
-        if (!m_init || !m_shutdown || !m_handleByIndex || !m_utilization || !m_temperature || m_init() != k_success) {
-            return false;
-        }
-        if (m_handleByIndex(0, &m_device) != k_success) {
-            m_device = nullptr;
-            m_shutdown();
-            return false;
-        }
-        return true;
-    }
-
-    // Lets the driver power the GPU down again
-    void close() {
-        const std::scoped_lock lock(m_mutex);
-        if (m_device) {
-            m_device = nullptr;
-            m_shutdown();
-        }
-    }
-
-    // Reads the open GPU, or nothing if open() failed
-    [[nodiscard]] Sample sample() const {
-        const std::scoped_lock lock(m_mutex);
-        Sample out;
-        if (!m_device) {
-            return out;
-        }
-        if (UtilizationRates rates{}; m_utilization(m_device, &rates) == k_success) {
-            out.usage = rates.gpu;
-        }
-        if (unsigned int temp = 0; m_temperature(m_device, k_temperatureGpu, &temp) == k_success) {
-            out.temperature = temp;
-        }
-        return out;
-    }
-
-private:
-    // The subset of nvml.h used here
-    using Device = void*;
-
-    struct UtilizationRates {
-        unsigned int gpu;
-        unsigned int memory;
-    };
-
-    static constexpr int k_success = 0;
-    static constexpr int k_temperatureGpu = 0;
-    using Init = int (*)();
-    using Shutdown = int (*)();
-    using HandleByIndex = int (*)(unsigned int, Device*);
-    using Utilization = int (*)(Device, UtilizationRates*);
-    using Temperature = int (*)(Device, int, unsigned int*);
-
-    mutable std::mutex m_mutex;
-    QLibrary m_lib;
-    Init m_init = nullptr;
-    Shutdown m_shutdown = nullptr;
-    HandleByIndex m_handleByIndex = nullptr;
-    Utilization m_utilization = nullptr;
-    Temperature m_temperature = nullptr;
-    Device m_device = nullptr;
-};
-
-Nvml& nvml() {
-    static Nvml s_nvml;
-    return s_nvml;
-}
-
 // Indices within nameSources(): nvidia-smi, then the driver-agnostic probes.
 constexpr int k_nvidiaSource = 0;
 constexpr int k_firstGenericSource = 1;
@@ -242,9 +144,16 @@ constexpr int k_firstGenericSource = 1;
 
 Gpu::Gpu(QObject* parent)
     : TickingService(parent) {
-    // One thread, so NVML opens, reads and closes in the order they were asked for
-    m_nvmlThread.setMaxThreadCount(1);
     m_busyFiles = gpuBusyFiles();
+
+    // The stream samples on its own clock, so restart it at the new rate
+    const auto* dash = caelestia::shell::config::ConfigSingleton::instance()->dashboard();
+    QObject::connect(dash, &caelestia::shell::config::DashboardConfig::resourceUpdateIntervalChanged, this, [this] {
+        if (m_nvidiaStream) {
+            stopNvidiaStream();
+            startNvidiaStream();
+        }
+    });
 
     const auto* svc = caelestia::shell::config::ConfigSingleton::instance()->services();
     m_userType = svc->gpuType();
@@ -258,6 +167,18 @@ Gpu::Gpu(QObject* parent)
     });
 
     resolveGpu();
+}
+
+Gpu::~Gpu() {
+    if (!m_nvidiaStream) {
+        return;
+    }
+    QProcess* proc = std::exchange(m_nvidiaStream, nullptr);
+    proc->disconnect(this);
+    proc->terminate();
+    if (!proc->waitForFinished(100)) {
+        proc->kill();
+    }
 }
 
 GpuType Gpu::type() const {
@@ -285,8 +206,9 @@ void Gpu::setType(GpuType value) {
         return;
     }
     if (m_type == GpuType::Nvidia) {
-        closeNvml();
+        stopNvidiaStream();
     }
+    m_nvidiaStreamUnavailable = false;
     m_type = value;
     if (m_type == GpuType::None) {
         resetUsage();
@@ -315,7 +237,9 @@ void Gpu::tick() {
         readGenericUsage();
         readGpuTemperature();
     } else if (m_type == GpuType::Nvidia) {
-        readNvidiaUsage();
+        if (!m_nvidiaStream && !m_nvidiaStreamUnavailable) {
+            startNvidiaStream(); // Also restarts it if it died
+        }
     } else {
         resetUsage();
     }
@@ -324,6 +248,7 @@ void Gpu::tick() {
 void Gpu::resolveGpu() {
     // Supersede any chain still in flight so its callbacks cannot write stale state
     const int generation = ++m_generation;
+    m_nvidiaStreamUnavailable = false;
 
     if (m_userType != GpuType::Auto) {
         setType(m_userType);
@@ -432,38 +357,62 @@ void Gpu::readGenericUsage() {
 }
 
 void Gpu::stopped() {
-    closeNvml();
+    stopNvidiaStream();
 }
 
-void Gpu::readNvidiaUsage() {
-    if (m_nvidiaQuerying) {
+// One long-running nvidia-smi samples at the update interval while something shows GPU stats, and is stopped with the
+// last user. Loading NVML in the shell instead would keep libcuda, a CUDA thread and ~22 MB of heap that nvmlShutdown()
+// never gives back, for the rest of the session. Starting nvidia-smi per tick cost ~15 ms of CPU, most of it
+// initialising NVML, where the stream is under 1 ms per sample.
+void Gpu::startNvidiaStream() {
+    const int interval = caelestia::shell::config::ConfigSingleton::instance()->dashboard()->resourceUpdateInterval();
+
+    auto* proc = new QProcess(this);
+    m_nvidiaStream = proc;
+    proc->setStandardErrorFile(QProcess::nullDevice());
+
+    QObject::connect(proc, &QProcess::readyReadStandardOutput, this, [this, proc] {
+        while (proc->canReadLine()) {
+            // "<usage>, <temperature>", either of which may be "[N/A]" if the GPU doesn't report it
+            const QList<QByteArray> fields = proc->readLine().split(',');
+            bool ok = false;
+            if (const qreal usage = fields.value(0).trimmed().toDouble(&ok); ok) {
+                setPercentage(usage / 100.0);
+            }
+            if (const qreal temp = fields.value(1).trimmed().toDouble(&ok); ok) {
+                setTemperature(temp);
+            }
+        }
+    });
+    QObject::connect(proc, &QProcess::finished, this, [this, proc] {
+        if (m_nvidiaStream == proc) {
+            m_nvidiaStream = nullptr; // Died on its own, so the next tick starts another
+        }
+        proc->deleteLater();
+    });
+    QObject::connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart) {
+            if (m_nvidiaStream == proc) {
+                m_nvidiaStream = nullptr;
+                m_nvidiaStreamUnavailable = true;
+            }
+            proc->deleteLater();
+        }
+    });
+
+    proc->start(
+        u"nvidia-smi"_s, { u"-i"_s, u"0"_s, u"--query-gpu=utilization.gpu,temperature.gpu"_s,
+                             u"--format=csv,noheader,nounits"_s, u"-lms"_s, QString::number(qMax(interval, 100)) });
+}
+
+void Gpu::stopNvidiaStream() {
+    if (!m_nvidiaStream) {
         return;
     }
-    m_nvidiaQuerying = true;
-    const int generation = m_generation;
-    m_nvmlThread.start([this, generation] {
-        const auto sample = nvml().open() ? nvml().sample() : Nvml::Sample{};
-        QMetaObject::invokeMethod(this, [this, generation, sample] {
-            m_nvidiaQuerying = false;
-
-            // The type moved out from under the sample, so it no longer describes the GPU
-            if (generation != m_generation) {
-                return;
-            }
-            if (sample.usage) {
-                setPercentage(*sample.usage / 100.0);
-            }
-            if (sample.temperature) {
-                setTemperature(*sample.temperature);
-            }
-        });
-    });
-}
-
-void Gpu::closeNvml() {
-    m_nvmlThread.start([] {
-        nvml().close();
-    });
+    // Drop readings from here on; finished() deletes it once it has exited, so the UI thread never waits on it
+    QProcess* proc = std::exchange(m_nvidiaStream, nullptr);
+    QObject::disconnect(proc, &QProcess::readyReadStandardOutput, this, nullptr);
+    proc->terminate();
 }
 
 void Gpu::readGpuTemperature() {

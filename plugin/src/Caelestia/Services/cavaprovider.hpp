@@ -4,6 +4,7 @@
 
 #include <cava/cavacore.h>
 
+#include "audiolibs.hpp"
 #include "audioprovider.hpp"
 
 namespace caelestia::shell::services {
@@ -25,6 +26,7 @@ protected:
     void process() override;
 
 private:
+    const audiolibs::Cava* m_cava = nullptr;
     struct cava_plan* m_plan;
     double* m_in;
     double* m_out;

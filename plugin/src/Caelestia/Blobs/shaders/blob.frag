@@ -241,5 +241,8 @@ void main() {
 
     float fw = fwidth(mergedSdf);
     float alpha = 1.0 - smoothstep(-fw, fw, mergedSdf);
-    fragColor = vec4(color.rgb * alpha, alpha) * qt_Opacity;
+    if (color.a > 0.5)
+        fragColor = vec4(color.rgb * (alpha * qt_Opacity), alpha);
+    else
+        fragColor = vec4(color.rgb * alpha, alpha) * qt_Opacity;
 }

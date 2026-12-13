@@ -115,7 +115,8 @@ Item {
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: clipRect.width * 0.8 * ((QsWindow.window as QsWindow)?.devicePixelRatio ?? 1)
 
-                    layer.enabled: true
+                    // The sidebar stays loaded once closed, so only hold the effect's texture while it shows
+                    layer.enabled: visible
                     layer.effect: Colouriser {
                         colorizationColor: Colours.palette.m3outlineVariant
                         brightness: 1

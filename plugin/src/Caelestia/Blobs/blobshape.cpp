@@ -499,6 +499,7 @@ void BlobShape::updateMaterial(QSGGeometryNode* node) const {
     material->m_smoothFactor = static_cast<float>(m_group->smoothing());
     material->m_myIndex = m_cachedMyIndex;
     material->m_color = m_group->color();
+    material->m_replaceUnderneath = m_group->replaceUnderneath();
     material->m_hasInverted = m_cachedHasInverted ? (m_cachedHasAnySink ? 2 : 1) : 0;
     material->m_invertedRadius = m_cachedInvertedRadius;
     material->m_kFrame = m_cachedKFrame;

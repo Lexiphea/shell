@@ -5,13 +5,11 @@
 #include <qloggingcategory.h>
 #include <qstandardpaths.h>
 
-#include <cava/cavacore.h>
-#include <fftw3.h>
-
 #include <algorithm>
 #include <cstddef>
 
 #include "audiocollector.hpp"
+#include "audiolibs.hpp"
 #include "audioprovider.hpp"
 
 namespace {
@@ -71,7 +69,7 @@ void CavaProcessor::process() {
         return;
     }
 
-    cava_execute(m_in, count, m_out, m_plan);
+    m_cava->execute(m_in, count, m_out, m_plan);
 
     // Apply monstercat filter
     m_scratch.resize(m_bars);
@@ -100,13 +98,16 @@ void CavaProcessor::process() {
 
 void CavaProcessor::initPlan() {
     cleanup();
-    if (m_bars > 0) {
+    if (!m_cava) {
+        m_cava = audiolibs::cava();
+    }
+    if (m_bars > 0 && m_cava) {
         // cava plans its FFTs with FFTW_MEASURE, which times candidate algorithms for ~0.3s of CPU on every start.
         // FFTW wisdom keeps the winners, so only the first start measures. Nothing else here uses double precision FFTW
         const QByteArray wisdom = wisdomPath();
-        fftw_import_wisdom_from_filename(wisdom.constData());
-        m_plan = cava_init(m_bars, ac::k_sampleRate, 1, 1, 0.85, 50, 10000);
-        fftw_export_wisdom_to_filename(wisdom.constData());
+        m_cava->importWisdom(wisdom.constData());
+        m_plan = m_cava->init(m_bars, ac::k_sampleRate, 1, 1, 0.85, 50, 10000);
+        m_cava->exportWisdom(wisdom.constData());
         m_out = new double[static_cast<size_t>(m_bars)];
         m_scratch.resize(m_bars);
     }
@@ -125,7 +126,7 @@ void CavaProcessor::setBars(int bars) {
 
 void CavaProcessor::cleanup() {
     if (m_plan) {
-        cava_destroy(m_plan);
+        m_cava->destroy(m_plan);
         m_plan = nullptr;
     }
 

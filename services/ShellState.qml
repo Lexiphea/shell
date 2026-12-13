@@ -47,12 +47,23 @@ Singleton {
         return drawer ? drawer.interactionWrapper : win?.contentItem ?? null; // No window while the item is torn down
     }
 
+    // Panels stay preloaded for a minute after their monitor loses focus, so moving between monitors doesn't rebuild
+    // them, but a monitor left alone doesn't keep a hidden copy of every panel
+    function releasePreloadSoon(): void {
+        preloadRelease.restart();
+    }
+
     function componentsForActive(): Components {
         const mon = Hypr.focusedMonitor;
         for (const c of components.instances)
             if (Hypr.monitorFor(c.modelData) === mon)
                 return c;
         return null;
+    }
+
+    onLockedChanged: {
+        if (!locked)
+            CUtils.scheduleTrim(true); // Gives back the lock surfaces' memory
     }
 
     Variants {
@@ -67,11 +78,24 @@ Singleton {
             onFocusedChanged: {
                 if (focused)
                     preload = true;
+                else
+                    ShellState.releasePreloadSoon();
             }
             Component.onCompleted: {
                 if (focused)
                     preload = true;
             }
+        }
+    }
+
+    Timer {
+        id: preloadRelease
+
+        interval: 60000
+        onTriggered: {
+            for (const s of states.instances)
+                if (!s.focused)
+                    s.preload = false;
         }
     }
 

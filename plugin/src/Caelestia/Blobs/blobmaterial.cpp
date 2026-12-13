@@ -12,17 +12,42 @@ static_assert(sizeof(decltype(BlobRectData::excludeMask)) == sizeof(float),
 
 QSGMaterialType* BlobMaterial::type() const {
     static QSGMaterialType s_type;
-    return &s_type;
+    static QSGMaterialType s_replaceType;
+    return m_replaceUnderneath ? &s_replaceType : &s_type;
 }
 
 QSGMaterialShader* BlobMaterial::createShader(QSGRendererInterface::RenderMode mode) const {
     Q_UNUSED(mode);
-    return new BlobMaterialShader;
+    return new BlobMaterialShader(m_replaceUnderneath);
 }
 
-BlobMaterialShader::BlobMaterialShader() {
+BlobMaterialShader::BlobMaterialShader(bool replaceUnderneath)
+    : m_replaceUnderneath(replaceUnderneath) {
     setShaderFileName(VertexStage, u":/shaders/blob.vert.qsb"_s);
     setShaderFileName(FragmentStage, u":/shaders/blob.frag.qsb"_s);
+    if (m_replaceUnderneath)
+        setFlag(UpdatesGraphicsPipelineState);
+}
+
+bool BlobMaterialShader::updateGraphicsPipelineState(
+    RenderState& state, GraphicsPipelineState* ps, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) {
+    Q_UNUSED(newMaterial);
+    Q_UNUSED(oldMaterial);
+    if (!m_replaceUnderneath)
+        return false;
+
+    // Replace underneath pixels (such as FocusGlowLayer) by SDF coverage c while keeping the blob's alpha equal to
+    // qt_Opacity: RGB_out = color.rgb * qt_Opacity * c + dst.rgb * (1 - c), A_out = qt_Opacity * c + dst.a * (1 - c)
+    ps->blendEnable = true;
+    ps->separateBlendFactors = true;
+    ps->srcColor = GraphicsPipelineState::One;
+    ps->dstColor = GraphicsPipelineState::OneMinusSrcAlpha;
+    ps->srcAlpha = GraphicsPipelineState::ConstantAlpha;
+    ps->dstAlpha = GraphicsPipelineState::OneMinusSrcAlpha;
+    ps->opColor = GraphicsPipelineState::BlendOp::Add;
+    ps->opAlpha = GraphicsPipelineState::BlendOp::Add;
+    ps->blendConstant = QColor::fromRgbF(0.0f, 0.0f, 0.0f, state.opacity());
+    return true;
 }
 
 bool BlobMaterialShader::updateUniformData(RenderState& state, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) {
@@ -57,12 +82,12 @@ bool BlobMaterialShader::updateUniformData(RenderState& state, QSGMaterial* newM
     memcpy(payload.data() + 20, &count, 4);
     memcpy(payload.data() + 24, &mat->m_myIndex, 4);
 
-    // Color as vec4 (offset 28 -> 96 in buf, 16 bytes)
+    // Color as vec4 (offset 28 -> 96 in buf, 16 bytes); alpha carries the replaceUnderneath flag
     const float color[4] = {
         mat->m_color.redF(),
         mat->m_color.greenF(),
         mat->m_color.blueF(),
-        mat->m_color.alphaF(),
+        mat->m_replaceUnderneath ? 1.0f : 0.0f,
     };
     memcpy(payload.data() + 28, color, 16);
 

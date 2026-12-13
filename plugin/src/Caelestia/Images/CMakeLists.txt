@@ -1,19 +1,17 @@
 qml_module(caelestia-images
     URI Caelestia.Images
+    INCLUDE_PREFIX images
     SOURCES
         cachingimageprovider.cpp
         decoder.cpp
         imagecacher.cpp
         imageanalyser.cpp
         iutils.cpp
-        sharedvideo.cpp
     LIBRARIES
         Qt::Gui
         Qt::Quick
-        Qt::Multimedia
         Qt::Concurrent
         JPEG::JPEG
-        PkgConfig::Avutil
         wuffs
         caelestia-util
 )

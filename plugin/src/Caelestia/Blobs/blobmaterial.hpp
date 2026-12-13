@@ -39,6 +39,7 @@ public:
     int m_rectCount = 0;
     int m_myIndex = -2;
     QColor m_color{ 0x44, 0x88, 0xff };
+    bool m_replaceUnderneath = false;
     int m_hasInverted = 0;
     float m_invertedRadius = 0;
     float m_kFrame = 1.0f;
@@ -49,8 +50,13 @@ public:
 
 class BlobMaterialShader : public QSGMaterialShader {
 public:
-    BlobMaterialShader();
+    explicit BlobMaterialShader(bool replaceUnderneath = false);
     bool updateUniformData(RenderState& state, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) override;
+    bool updateGraphicsPipelineState(
+        RenderState& state, GraphicsPipelineState* ps, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) override;
+
+private:
+    bool m_replaceUnderneath = false;
 };
 
 } // namespace caelestia::shell::blobs

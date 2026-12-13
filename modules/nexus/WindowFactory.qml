@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -32,6 +33,7 @@ Singleton {
                 if (!visible)
                     destroy();
             }
+            Component.onDestruction: CUtils.scheduleTrim(true)
 
             implicitWidth: nexus.implicitWidth
             implicitHeight: nexus.implicitHeight

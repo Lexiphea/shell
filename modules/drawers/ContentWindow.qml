@@ -11,6 +11,7 @@ import qs.components
 import qs.components.containers
 import qs.services
 import qs.modules.bar
+import qs.modules.focusglow
 
 StyledWindow {
     id: root
@@ -115,6 +116,17 @@ StyledWindow {
         }
     }
 
+    // Under everything else here, so the shell always draws over the glow
+    Loader {
+        anchors.fill: parent
+        z: -1
+        active: Config.focusGlow.enabled
+
+        sourceComponent: FocusGlowLayer {
+            modelData: root.modelData
+        }
+    }
+
     StyledRect {
         anchors.fill: parent
         opacity: (root.screenState.session && Config.session.enabled) || panels.popouts.detachedMode !== "" ? 0.5 : 0
@@ -142,6 +154,7 @@ StyledWindow {
 
             color: root.surfaceColour
             smoothing: root.contentItem.Config.border.smoothing
+            replaceUnderneath: true
         }
 
         BlobInvertedRect {

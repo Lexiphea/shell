@@ -4,6 +4,7 @@
 
 #include <aubio/aubio.h>
 
+#include "audiolibs.hpp"
 #include "audioprovider.hpp"
 
 namespace caelestia::shell::services {
@@ -23,6 +24,7 @@ protected:
     void process() override;
 
 private:
+    const audiolibs::Aubio* m_aubio = nullptr;
     aubio_tempo_t* m_tempo = nullptr;
     fvec_t* m_in = nullptr;
     fvec_t* m_out = nullptr;

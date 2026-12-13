@@ -57,7 +57,7 @@ PathView {
         // Previewing a video wallpaper loads the media backend, which would otherwise freeze the UI on the first one
         if (!_videoPreloaded && Wallpapers.list.some(w => Images.isVideo(w.path))) {
             _videoPreloaded = true;
-            Wallpapers.video.preload();
+            Wallpapers.preloadVideo();
         }
     }
 
