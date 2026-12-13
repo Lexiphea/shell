@@ -19,6 +19,7 @@ Item {
     ClipRect {
         anchors.fill: parent
         radius: Tokens.rounding.large
+        masked: root.visible
 
         BackgroundShapes {
             anchors.fill: parent

@@ -19,7 +19,7 @@ Item {
     readonly property real maxMagnitude: (implicitWidth - cover.implicitWidth) / 2 - spacing
 
     ServiceRef {
-        service: Audio.cava
+        service: root.visible ? Audio.cava : null
     }
 
     // All bars are one path, so a change is one property update and one triangulation instead of one per bar
@@ -49,6 +49,9 @@ Item {
 
             PathMultiline {
                 paths: {
+                    // The wallpaper visualiser can keep the shared audio feed running.
+                    if (!root.visible)
+                        return [];
                     const values = Audio.cava.values;
                     const count = bars.edgeDists.length;
                     const lines = [];

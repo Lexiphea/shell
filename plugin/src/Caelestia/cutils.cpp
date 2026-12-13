@@ -10,6 +10,10 @@
 #include <qregularexpression.h>
 #include <qtconcurrentrun.h>
 
+#include <dlfcn.h>
+
+#include <string>
+
 #include "util/metaenum.hpp"
 #include "cachedgrab.hpp"
 
@@ -17,9 +21,95 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcCUtils, "caelestia.cutils", QtInfoMsg)
 
+constexpr int k_trimDelayMs = 10000;
+
+// jemalloc's control interface, or null if the shell isn't running on jemalloc (Quickshell links it)
+using Mallctl = int (*)(const char*, void*, size_t*, void*, size_t);
+
+Mallctl mallctlFn() {
+    static const auto s_fn = reinterpret_cast<Mallctl>(dlsym(RTLD_DEFAULT, "mallctl"));
+    return s_fn;
+}
+
+// jemalloc keeps freed pages for 10s and only returns them when something allocates again, so the memory a closed
+// panel freed stays resident while the shell sits idle. A background thread returns them after 1s instead. Set at
+// load rather than through MALLOC_CONF, which the service owns
+void tuneJemalloc() {
+    const auto mallctl = mallctlFn();
+    if (!mallctl) {
+        return;
+    }
+
+    ssize_t dirtyDecay = 1000;
+    ssize_t muzzyDecay = 0;
+    if (mallctl("arenas.dirty_decay_ms", nullptr, nullptr, &dirtyDecay, sizeof(dirtyDecay)) != 0) {
+        qCWarning(lcCUtils) << "Unable to set jemalloc's dirty page decay";
+    }
+    mallctl("arenas.muzzy_decay_ms", nullptr, nullptr, &muzzyDecay, sizeof(muzzyDecay));
+    // That's only the default for new arenas, so set the existing ones too. Ones not yet created fail, and get it then
+    unsigned narenas = 0;
+    size_t size = sizeof(narenas);
+    if (mallctl("arenas.narenas", &narenas, &size, nullptr, 0) == 0) {
+        for (unsigned i = 0; i < narenas; ++i) {
+            const auto dirtyName = "arena." + std::to_string(i) + ".dirty_decay_ms";
+            mallctl(dirtyName.c_str(), nullptr, nullptr, &dirtyDecay, sizeof(dirtyDecay));
+            const auto muzzyName = "arena." + std::to_string(i) + ".muzzy_decay_ms";
+            mallctl(muzzyName.c_str(), nullptr, nullptr, &muzzyDecay, sizeof(muzzyDecay));
+        }
+    }
+
+    // One background thread is plenty for the shell and avoids spawning one per arena
+    size_t maxBg = 1;
+    mallctl("max_background_threads", nullptr, nullptr, &maxBg, sizeof(maxBg));
+
+    bool enable = true;
+    if (mallctl("background_thread", nullptr, nullptr, &enable, sizeof(enable)) != 0) {
+        qCWarning(lcCUtils) << "Unable to start jemalloc's background thread";
+    }
+}
+
+Q_CONSTRUCTOR_FUNCTION(tuneJemalloc)
+
 } // namespace
 
 namespace caelestia::shell {
+
+CUtils::CUtils(QObject* parent)
+    : QObject(parent) {
+    m_trimTimer.setSingleShot(true);
+    m_trimTimer.setInterval(k_trimDelayMs);
+    connect(&m_trimTimer, &QTimer::timeout, this, [this] {
+        trimMemory(std::exchange(m_trimComponents, false));
+    });
+}
+
+void CUtils::setPanelsActive(bool active) {
+    m_panelsActive = active;
+    if (active)
+        m_trimTimer.stop();
+    else
+        scheduleTrim();
+}
+
+void CUtils::scheduleTrim(bool trimComponents) {
+    m_trimComponents |= trimComponents;
+    if (!m_panelsActive)
+        m_trimTimer.start();
+}
+
+void CUtils::trimMemory(bool trimComponents) {
+    if (auto* engine = qmlEngine(this)) {
+        engine->collectGarbage(); // First, as it releases what keeps unused components alive
+        if (trimComponents) {
+            engine->trimComponentCache();
+        }
+    }
+    if (const auto mallctl = mallctlFn()) {
+        // Only the owning thread can flush this cache. Leave page reclamation
+        // to jemalloc's background thread so the next frame needn't wait for it.
+        mallctl("thread.tcache.flush", nullptr, nullptr, nullptr, 0);
+    }
+}
 
 void CUtils::dependency(const QVariant& value) {
     Q_UNUSED(value);

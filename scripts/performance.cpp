@@ -1,13 +1,18 @@
 #include <qdir.h>
+#include <qguiapplication.h>
 #include <qimagewriter.h>
 #include <qpainter.h>
 #include <qprocess.h>
+#include <qquickwindow.h>
+#include <qsgtexture.h>
 #include <qsignalspy.h>
 #include <qtemporarydir.h>
 #include <qtest.h>
 
 #include <memory>
 
+#include "Components/calendargrid.hpp"
+#include "Config/fontbuilder.hpp"
 #include "Images/cachingimageprovider.hpp"
 #include "Images/decoder.hpp"
 #include "Images/imageanalyser.hpp"
@@ -43,6 +48,7 @@ private slots:
     void initTestCase() {
         QVERIFY(temp.isValid());
         qputenv("XDG_CACHE_HOME", temp.path().toUtf8());
+        qputenv("CAELESTIA_LIB_DIR", QCoreApplication::applicationDirPath().toUtf8());
     }
 
     void dashboardLifetime() {
@@ -68,6 +74,38 @@ private slots:
             QCOMPARE(monitor.starts, opens);
         }
         QCOMPARE(monitor.stops, opens);
+    }
+
+    void calendarWeeks() {
+        components::CalendarGrid grid;
+        grid.setProperty("locale", QLocale(u"en_US"_s));
+        grid.setProperty("month", QDate(2024, 2, 1).startOfDay());
+        grid.setProperty("today", QDate(2024, 2, 29).startOfDay());
+        QCOMPARE(grid.todayIndex(), 32);
+        const auto labels = grid.dateLabels().split(u'\n');
+        QCOMPARE(labels.size(), 42);
+        QCOMPARE(labels.at(grid.todayIndex()), QLocale(u"en_US"_s).toString(QDate(2024, 2, 29), QLocale::LongFormat));
+
+        grid.setProperty("locale", QLocale(u"de_DE"_s));
+        QCOMPARE(grid.todayIndex(), 31);
+        grid.setProperty("today", QDate(2024, 3, 1).startOfDay());
+        QCOMPARE(grid.todayIndex(), 32);
+        grid.setProperty("today", QDate(2024, 3, 11).startOfDay());
+        QCOMPARE(grid.todayIndex(), -1);
+    }
+
+    void iconFontReuse() {
+        // The window manager icon inherits the slanted text style beside it.
+        auto icon = config::FontBuilder(QFont(u"Material Symbols Rounded"_s)).size(12).fill(1);
+        const auto plain = icon.build();
+        QCOMPARE(icon.vaxis(u"slnt"_s, -4).build(), plain);
+        QCOMPARE(plain.pointSize(), 12);
+        QCOMPARE(plain.variableAxisValue("opsz"), 20.0f);
+        QCOMPARE(plain.variableAxisValue("FILL"), 1.0f);
+
+        const auto text = config::FontBuilder(QFont(u"Google Sans Flex"_s)).size(12).vaxis(u"slnt"_s, -4).build();
+        QCOMPARE(text.variableAxisValue("opsz"), 12.0f);
+        QCOMPARE(text.variableAxisValue("slnt"), -4.0f);
     }
 
     void notificationIcons() {
@@ -122,6 +160,83 @@ private slots:
         QCOMPARE(texture->textureSize(), source.size());
     }
 
+    void sharedWallpaperUpload() {
+        QQuickWindow first;
+        QQuickWindow second;
+        first.show();
+        second.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&first));
+        QVERIFY(QTest::qWaitForWindowExposed(&second));
+
+        const QString path = temp.filePath(u"wall.png"_s);
+        QImage source(64, 48, QImage::Format_RGB32);
+        source.fill(Qt::red);
+        QVERIFY(source.save(path));
+
+        images::CachingImageProvider provider(images::ImageCacher::FillMode::Crop);
+        std::unique_ptr<QQuickImageResponse> response(provider.requestImageResponse(path, {}));
+        QSignalSpy ready(response.get(), &QQuickImageResponse::finished);
+        QTRY_COMPARE(ready.count(), 1);
+        std::unique_ptr<QQuickTextureFactory> factory(response->textureFactory());
+        QVERIFY(factory);
+
+        // A changed source makes a second decode observable without timing the decoder.
+        const QSize replacement(32, 24);
+        QVERIFY(source.scaled(replacement).save(path));
+        const auto upload = [&](QQuickWindow* window) {
+            std::unique_ptr<QSGTexture> texture(factory->createTexture(window));
+            return texture ? texture->textureSize() : QSize();
+        };
+        QCOMPARE(upload(&first), source.size());
+        QCOMPARE(upload(&second), source.size());
+        QTRY_COMPARE(upload(&second), replacement);
+    }
+
+    void backgroundPngs() {
+        QImage source(2048, 1024, QImage::Format_ARGB32);
+        source.fill(Qt::transparent);
+        QPainter(&source).fillRect(0, 0, 1024, 1024, Qt::red);
+        const QString path = temp.filePath(u"alpha.png"_s);
+        QVERIFY(source.save(path));
+
+        // More than a gallery's worth of source pixels over time. Each job must release
+        // its full-resolution allocation even while earlier thumbnails are still in use.
+        std::stop_source search;
+        QList<QImage> previews;
+        for (int i = 0; i < 40; ++i) {
+            const auto preview = images::decodeImage(path, { 128, 128 }, Qt::KeepAspectRatio, search.get_token());
+            QCOMPARE(preview.image.size(), QSize(128, 64));
+            QCOMPARE(preview.image.pixelColor(32, 32), QColor(Qt::red));
+            QCOMPARE(preview.image.pixelColor(96, 32), QColor(Qt::transparent));
+            previews.append(preview.image);
+        }
+    }
+
+    void firstKeyframe() {
+        if (!QFileInfo::exists(QCoreApplication::applicationDirPath() + u"/caelestia-preview"_s))
+            QSKIP("Optional native video preview helper was not built");
+
+        const QString path = temp.filePath(u"first frame.mp4"_s);
+        QCOMPARE(
+            QProcess::execute(u"ffmpeg"_s, { u"-v"_s, u"error"_s, u"-f"_s, u"lavfi"_s, u"-i"_s,
+                                               u"testsrc2=size=640x360:duration=1"_s, u"-c:v"_s, u"libx264"_s, path }),
+            0);
+
+        // Compare with ffmpeg, then hide it to ensure the native decoder can produce the same frame.
+        QProcess ffmpeg;
+        ffmpeg.start(
+            u"ffmpeg"_s, { u"-v"_s, u"error"_s, u"-i"_s, path, u"-frames:v"_s, u"1"_s, u"-vf"_s,
+                             u"scale=281:158:flags=area"_s, u"-f"_s, u"image2pipe"_s, u"-c:v"_s, u"bmp"_s, u"-"_s });
+        QVERIFY(ffmpeg.waitForFinished());
+        const auto expected = QImage::fromData(ffmpeg.readAllStandardOutput(), "BMP");
+        QCOMPARE(expected.size(), QSize(281, 158));
+        const auto original = qgetenv("PATH");
+        qputenv("PATH", temp.path().toUtf8());
+        const auto frame = images::decodeImage(path, { 280, 158 }, Qt::KeepAspectRatioByExpanding);
+        qputenv("PATH", original);
+        QCOMPARE(frame.image, expected);
+    }
+
     void videoPreview() {
         const QString path = temp.filePath(u"video.mp4"_s);
         QCOMPARE(QProcess::execute(
@@ -150,5 +265,12 @@ private slots:
 
 } // namespace
 
-QTEST_GUILESS_MAIN(Performance)
+int main(int argc, char** argv) {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv("QT_QUICK_BACKEND", "software");
+    QGuiApplication app(argc, argv);
+    Performance tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
 #include "performance.moc"

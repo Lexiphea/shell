@@ -77,7 +77,15 @@ FontBuilder FontBuilder::vaxes(const QVariantMap& axes) {
 }
 
 QFont FontBuilder::build() const {
-    return m_font;
+    // Icons can inherit axes from adjacent text. Material Symbols Rounded has
+    // no slant axis and clamps optical sizes below 20 to the same outlines.
+    QFont font = m_font;
+    if (font.family() == u"Material Symbols Rounded"_s) {
+        font.unsetVariableAxis("slnt");
+        if (font.isVariableAxisSet("opsz") && font.variableAxisValue("opsz") < 20)
+            font.setVariableAxis("opsz", 20);
+    }
+    return font;
 }
 
 FontBuilder FontBuilder::fill(float value) {

@@ -8,9 +8,10 @@
 #include <qpainter.h>
 #include <qquickwindow.h>
 #include <qthreadpool.h>
+#include <qtimer.h>
 
-#include <atomic>
 #include <memory>
+#include <stop_token>
 #include <utility>
 
 #include "util/video.hpp"
@@ -49,10 +50,10 @@ QThreadPool& decodePool() {
 
 using FillMode = CachingImageProvider::FillMode;
 
-DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode);
+DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode, const std::stop_token& stop = {});
 
-// Qt's default factory keeps the decoded image after upload (~14 MB for a 1440p wallpaper). This one drops it, and
-// decodes again on the rare second upload (another window, or one whose scene graph was released)
+// Windows with the same source and size share this factory. Keep the pixels through
+// the first frame so another window doesn't have to decode on its render thread.
 class CachingTextureFactory final : public QQuickTextureFactory {
 public:
     CachingTextureFactory(const QImage& image, std::function<QImage()> redecode)
@@ -61,9 +62,18 @@ public:
         , m_redecode(std::move(redecode)) {}
 
     [[nodiscard]] QSGTexture* createTexture(QQuickWindow* window) const override {
-        m_mutex.lock();
-        QImage image = std::exchange(m_image, {});
-        m_mutex.unlock();
+        QImage image;
+        {
+            const QMutexLocker locker(&m_mutex);
+            image = m_image;
+            if (!m_uploaded) {
+                m_uploaded = true;
+                QTimer::singleShot(16, this, [this] {
+                    const QMutexLocker guard(&m_mutex);
+                    m_image = {};
+                });
+            }
+        }
         if (image.isNull())
             image = m_redecode();
         return window->createTextureFromImage(image, QQuickWindow::TextureCanUseAtlas);
@@ -75,6 +85,7 @@ public:
 
 private:
     mutable QMutex m_mutex;
+    mutable bool m_uploaded = false;
     mutable QImage m_image;
     const QSize m_size;
     const std::function<QImage()> m_redecode;
@@ -85,7 +96,7 @@ public:
     CachingImageResponse(const QString& id, const QSize& requestedSize, FillMode fillMode);
     ~CachingImageResponse() override;
 
-    void cancel() override { m_link->cancelled = true; }
+    void cancel() override { m_link->stop.request_stop(); }
 
     [[nodiscard]] QQuickTextureFactory* textureFactory() const override;
 
@@ -95,7 +106,7 @@ private:
     // The engine deletes responses it no longer needs (on reload or shutdown) even while their decode is running, so
     // the decode job only reaches the response through this link, which the response clears when it is destroyed
     struct Link {
-        std::atomic_bool cancelled = false;
+        std::stop_source stop;
         QMutex mutex;
         CachingImageResponse* response = nullptr;
     };
@@ -112,7 +123,8 @@ CachingImageResponse::CachingImageResponse(const QString& id, const QSize& reque
     m_link->response = this;
     decodePool().start([link = m_link, id, requestedSize, fillMode] {
         // Skip queued requests superseded by a new search. Qt still needs the finished signal.
-        DecodeResult result = link->cancelled ? DecodeResult{} : decode(id, requestedSize, fillMode);
+        DecodeResult result =
+            link->stop.stop_requested() ? DecodeResult{} : decode(id, requestedSize, fillMode, link->stop.get_token());
 
         const QMutexLocker locker(&link->mutex);
         if (auto* const response = link->response) {
@@ -129,7 +141,7 @@ CachingImageResponse::CachingImageResponse(const QString& id, const QSize& reque
 }
 
 CachingImageResponse::~CachingImageResponse() {
-    m_link->cancelled = true;
+    m_link->stop.request_stop();
     const QMutexLocker locker(&m_link->mutex);
     m_link->response = nullptr;
 }
@@ -142,7 +154,7 @@ QString CachingImageResponse::errorString() const {
     return m_result.error;
 }
 
-DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode) {
+DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode, const std::stop_token& stop) {
     DecodeResult result;
     QString path = QString::fromUtf8(id.toUtf8().percentDecoded());
     if (!path.startsWith(u'/'))
@@ -162,8 +174,8 @@ DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fill
     // If both dimensions are missing, return the original directly
     if (needsW && needsH) {
         qCDebug(lcCProv).noquote() << "Given source size is invalid, returning original:" << path;
-        result = decodeImage(path);
-        if (result.image.isNull())
+        result = decodeImage(path, {}, Qt::IgnoreAspectRatio, stop);
+        if (result.image.isNull() && !stop.stop_requested())
             qCWarning(lcCProv).noquote() << result.error;
         return result;
     }
@@ -211,7 +223,9 @@ DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fill
         break;
     }
 
-    result = decodeImage(path, size, scaleMode);
+    result = decodeImage(path, size, scaleMode, stop);
+    if (stop.stop_requested())
+        return {};
     if (result.image.isNull()) {
         qCWarning(lcCProv).noquote() << result.error;
         return result;

@@ -1,8 +1,10 @@
 #include "decoder.hpp"
 
 #include <qfile.h>
+#include <qfileinfo.h>
 #include <qimagereader.h>
 #include <qprocess.h>
+#include <qsemaphore.h>
 
 #include <jpeglib.h>
 #include <wuffs-v0.4.c> // NOLINT(bugprone-suspicious-include): Wuffs ships as a single C file
@@ -10,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <csetjmp>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -31,17 +34,57 @@ QImage scaledTo(const QImage& image, QSize size) {
 
 class PngCallbacks final : public wuffs_aux::DecodeImageCallbacks {
 public:
+    explicit PngCallbacks(const std::stop_token& stop)
+        : m_stop(stop) {}
+
     wuffs_base__pixel_format SelectPixfmt(const wuffs_base__image_config& /*config*/) override {
         // Byte order of QImage::Format_ARGB32_Premultiplied on little-endian
         return wuffs_base__make_pixel_format(WUFFS_BASE__PIXEL_FORMAT__BGRA_PREMUL);
     }
+
+    AllocPixbufResult AllocPixbuf(const wuffs_base__image_config& config, bool uninitialized) override {
+        // Wuffs also needs a scratch buffer roughly as large as the original pixels. Share the
+        // pixel budget across background requests, leaving synchronous texture uploads free to run.
+        if (m_stop.stop_possible()) {
+            constexpr int budget = 256 * 1024 * 1024;
+            static QSemaphore pixels(budget);
+            // An oversized image can still run alone.
+            const int bytes = static_cast<int>(std::min<std::uint64_t>(config.pixcfg.pixbuf_len(), budget));
+            pixels.acquire(bytes);
+            m_release = QSemaphoreReleaser(pixels, bytes);
+            if (m_stop.stop_requested())
+                return AllocPixbufResult("Cancelled");
+        }
+        return DecodeImageCallbacks::AllocPixbuf(config, uninitialized);
+    }
+
+private:
+    const std::stop_token& m_stop;
+    QSemaphoreReleaser m_release;
 };
 
-QImage decodePng(std::FILE* file, const std::function<QSize(QSize)>& targetFor) {
-    PngCallbacks callbacks;
-    wuffs_aux::sync_io::FileInput input(file);
+// When a search changes, release the full-size PNG buffers at the next read.
+class PngInput final : public wuffs_aux::sync_io::FileInput {
+public:
+    PngInput(std::FILE* file, std::stop_token stop)
+        : FileInput(file)
+        , m_stop(std::move(stop)) {}
+
+    std::string CopyIn(wuffs_aux::IOBuffer* dst) override {
+        if (m_stop.stop_requested())
+            return "Cancelled";
+        return FileInput::CopyIn(dst);
+    }
+
+private:
+    std::stop_token m_stop;
+};
+
+QImage decodePng(std::FILE* file, const std::function<QSize(QSize)>& targetFor, const std::stop_token& stop) {
+    PngCallbacks callbacks(stop);
+    PngInput input(file, stop);
     wuffs_aux::DecodeImageResult result = wuffs_aux::DecodeImage(callbacks, input);
-    if (!result.error_message.empty())
+    if (stop.stop_requested() || !result.error_message.empty())
         return {};
 
     const auto plane = result.pixbuf.plane(0);
@@ -65,7 +108,7 @@ bool hasAllDc(const jpeg_decompress_struct& info) {
 }
 
 // libjpeg reports errors by longjmp, which skips destructors, so every non-trivial local is created before setjmp
-QImage decodeJpeg(std::FILE* file, const std::function<QSize(QSize)>& targetFor) {
+QImage decodeJpeg(std::FILE* file, const std::function<QSize(QSize)>& targetFor, std::stop_token stop) {
     jpeg_decompress_struct info{};
     JpegError error{};
     QImage image;
@@ -86,6 +129,17 @@ QImage decodeJpeg(std::FILE* file, const std::function<QSize(QSize)>& targetFor)
     }
 
     jpeg_CreateDecompress(&info, JPEG_LIB_VERSION, sizeof(info));
+    // Progressive JPEGs can spend most of the decode reading scans before
+    // the first output row. Stop superseded previews inside that work too.
+    jpeg_progress_mgr progress{};
+    if (stop.stop_possible()) {
+        info.client_data = &stop;
+        progress.progress_monitor = [](j_common_ptr common) {
+            if (static_cast<const std::stop_token*>(common->client_data)->stop_requested())
+                common->err->error_exit(common);
+        };
+        info.progress = &progress;
+    }
     jpeg_stdio_src(&info, file);
     jpeg_read_header(&info, TRUE);
 
@@ -131,6 +185,28 @@ QImage decodeJpeg(std::FILE* file, const std::function<QSize(QSize)>& targetFor)
 }
 
 DecodeResult decodeVideoFrame(const QString& path, QSize size, Qt::AspectRatioMode mode) {
+    bool quick = path.endsWith(u".mp4"_s, Qt::CaseInsensitive) || path.endsWith(u".mov"_s, Qt::CaseInsensitive);
+#ifdef PREVIEW_DIR
+    if (quick && !size.isEmpty() && path.startsWith(u'/')) {
+        static const QString helper = [] {
+            const QString dir = qEnvironmentVariable("CAELESTIA_LIB_DIR");
+            const auto name = u"/caelestia-preview"_s;
+            return !dir.isEmpty() && QFileInfo(dir + name).isExecutable() ? dir + name
+                                                                          : QStringLiteral(PREVIEW_DIR) + name;
+        }();
+        QProcess preview;
+        preview.start(
+            helper, { path, QString::number(size.width()), QString::number(size.height()), QString::number(mode) });
+        // When the helper rejects a clip, go straight to full stream detection.
+        quick = false;
+        if (preview.waitForFinished() && preview.exitStatus() == QProcess::NormalExit && preview.exitCode() == 0) {
+            const auto frame = QImage::fromData(preview.readAllStandardOutput(), "BMP");
+            if (!frame.isNull())
+                return { .image = frame, .error = {} };
+        }
+    }
+#endif
+
     // Decode just one frame. Scaling before the pipe avoids sending a full 24 MB 4K bitmap for a thumbnail.
     QStringList args{ u"-nostdin"_s, u"-v"_s, u"error"_s, u"-thread_type"_s, u"slice"_s, u"-i"_s, path, u"-frames:v"_s,
         u"1"_s };
@@ -150,7 +226,6 @@ DecodeResult decodeVideoFrame(const QString& path, QSize size, Qt::AspectRatioMo
         ffmpeg.start(u"ffmpeg"_s, options);
         return ffmpeg.waitForFinished() && ffmpeg.exitStatus() == QProcess::NormalExit;
     };
-    const bool quick = path.endsWith(u".mp4"_s, Qt::CaseInsensitive) || path.endsWith(u".mov"_s, Qt::CaseInsensitive);
     bool finished = run(quick ? QStringList{ u"-nofind_stream_info"_s } + args : args);
     if (quick && finished && (ffmpeg.exitCode() != 0 || !ffmpeg.bytesAvailable()))
         finished = run(args);
@@ -184,7 +259,7 @@ DecodeResult decodeWithQt(const QString& path, const std::function<QSize(QSize)>
 
 } // namespace
 
-DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mode) {
+DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mode, std::stop_token stop) {
     if (util::isVideo(path))
         return decodeVideoFrame(path, size, mode);
 
@@ -205,10 +280,12 @@ DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mo
     std::rewind(file.get());
     QImage image;
     if (header.startsWith("\x89PNG\r\n\x1a\n"))
-        image = decodePng(file.get(), targetFor);
+        image = decodePng(file.get(), targetFor, stop);
     else if (header.startsWith("\xff\xd8\xff"))
-        image = decodeJpeg(file.get(), targetFor);
+        image = decodeJpeg(file.get(), targetFor, stop);
 
+    if (stop.stop_requested())
+        return {};
     if (image.isNull())
         return decodeWithQt(path, targetFor);
     return { .image = image, .error = {} };

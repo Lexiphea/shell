@@ -117,8 +117,8 @@ in {
           Environment =
             [
               "QT_QPA_PLATFORM=wayland"
-              # Fewer jemalloc arenas, so memory freed on one thread can be reused by the others (~190 MB less heap)
-              "MALLOC_CONF=narenas:4"
+              # Cache up to 32 objects per size class through 512 bytes per thread.
+              "MALLOC_CONF=narenas:1,tcache_max:512,tcache_ncached_max:8-512:32"
             ]
             ++ cfg.systemd.environment;
 

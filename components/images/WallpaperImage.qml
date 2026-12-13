@@ -16,12 +16,19 @@ Item {
     property list<CachingImage> images: []
     property bool completed
 
+    // Objects owned by this item can decode without dirtying the window on every load.
+    readonly property Item staging: Item {
+        width: root.width
+        height: root.height
+        visible: false
+    }
+
     function updateImage(): void {
         if (!completed)
             return;
 
         if (!source) {
-            const oldImages = images;
+            const oldImages = images.slice();
             images = [];
             current = null;
             for (const image of oldImages)
@@ -29,10 +36,16 @@ Item {
             return;
         }
 
-        current = imgComp.createObject(this, {
-            path: source
-        });
-        images = [...images, current];
+        // Superseded loads have never been visible. Cancel them before starting the next decode.
+        if (current && current.status !== Image.Ready) {
+            images.pop();
+            current.destroy();
+        }
+
+        // Video outputs and scaled screens need their window from the start.
+        current = imgComp.createObject(Screen.devicePixelRatio === 1 && !Images.isVideo(source) ? staging : root);
+        images.push(current);
+        current.path = source;
     }
 
     onSourceChanged: updateImage()
@@ -52,6 +65,12 @@ Item {
 
             opacity: 0
 
+            // Join the scene on the first visible frame of the original fade.
+            onOpacityChanged: {
+                if (opacity > 0 && parent === root.staging)
+                    parent = root;
+            }
+
             onStatusChanged: {
                 if (status === Image.Ready)
                     anim.start();
@@ -64,6 +83,18 @@ Item {
                 running: false
                 from: 0
                 to: 1
+
+                // Once opaque, this image covers every older layer, even during rapid previews.
+                onFinished: {
+                    const index = root.images.indexOf(img);
+                    if (index > 0) {
+                        for (const old of root.images.splice(0, index)) {
+                            // Detach now. Deferred destruction would request another frame.
+                            old.parent = null;
+                            old.destroy();
+                        }
+                    }
+                }
             }
 
             Loader {
@@ -88,15 +119,6 @@ Item {
                     onFedChanged: update()
                     Component.onCompleted: update()
                     Component.onDestruction: Wallpapers.video.removeOutput(videoOut)
-                }
-            }
-
-            Timer {
-                running: root.current !== img && root.current?.status === Image.Ready
-                interval: anim.duration
-                onTriggered: {
-                    root.images = root.images.filter(image => image !== img);
-                    img.destroy();
                 }
             }
         }

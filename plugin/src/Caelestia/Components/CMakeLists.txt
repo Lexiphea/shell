@@ -2,6 +2,7 @@ qml_module(caelestia-components
     URI Caelestia.Components
     SOURCES
         animatedrepeater.cpp
+        calendargrid.cpp
         lazylistview.cpp
         wavyline.cpp
         buttonrow.cpp

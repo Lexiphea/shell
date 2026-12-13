@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -69,8 +70,12 @@ Item {
                 color: Colours.palette.m3secondary
                 font: Tokens.font.clock.size(28).weight(Font.DemiBold).build()
 
-                Ref {
-                    service: Time
+                LazyLoader {
+                    active: root.visible
+
+                    Ref {
+                        service: Time
+                    }
                 }
             }
         }
