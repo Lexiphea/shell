@@ -12,6 +12,7 @@
 #include <memory>
 
 #include "Components/calendargrid.hpp"
+#include "Components/focusglowparticles.hpp"
 #include "Config/fontbuilder.hpp"
 #include "Images/cachingimageprovider.hpp"
 #include "Images/decoder.hpp"
@@ -74,6 +75,33 @@ private slots:
             QCOMPARE(monitor.starts, opens);
         }
         QCOMPARE(monitor.stops, opens);
+    }
+
+    void focusGlowRest() {
+        components::FocusGlowParticles glow;
+        glow.setSize(QSizeF(800, 600));
+        const QRectF first(20, 20, 320, 480);
+        const QRectF second(400, 20, 320, 480);
+        glow.setStripRect(first);
+        glow.setGain(1.0);
+
+        QTRY_VERIFY_WITH_TIMEOUT(glow.time() >= 3.0, 6000);
+        const auto resting = glow.time();
+        QTest::qWait(250);
+        QCOMPARE(glow.time(), resting);
+        QCOMPARE(glow.gain(), 1.0);
+        QCOMPARE(glow.stripRect(), first);
+
+        glow.setWidth(810);
+        QTRY_VERIFY(glow.time() > resting);
+        glow.startTransition(first, second);
+        QVERIFY(glow.active());
+        for (int i = 0; i < 60 && glow.active(); ++i)
+            glow.advance(0.016);
+        QVERIFY(!glow.active());
+        glow.setStripRect(second);
+        const auto landed = glow.time();
+        QTRY_VERIFY(glow.time() > landed);
     }
 
     void calendarWeeks() {

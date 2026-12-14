@@ -21,8 +21,7 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kR2X = 0.7548776662;
 constexpr double kR2Y = 0.5698402910;
-constexpr int kShimmerActiveMs = 50;
-constexpr int kShimmerIdleMs = 100;
+constexpr int kShimmerIntervalMs = 50;
 constexpr double kShimmerIdleDelaySec = 3.0;
 
 const QSGGeometry::AttributeSet& dotAttributes() {
@@ -390,8 +389,7 @@ inline double fastExpSmall(double x) {
     constexpr double kExpNegHalf = 0.60653065971263342360;
     const double u = x + 0.5;
     return kExpNegHalf *
-           (1.0 +
-               u * (1.0 + u * (0.5 + u * (1.0 / 6.0 + u * (1.0 / 24.0 + u * (1.0 / 120.0 + u * (1.0 / 720.0)))))));
+           (1.0 + u * (1.0 + u * (0.5 + u * (1.0 / 6.0 + u * (1.0 / 24.0 + u * (1.0 / 120.0 + u * (1.0 / 720.0)))))));
 }
 
 inline uint32_t hashU32(int i, int salt) {
@@ -592,8 +590,7 @@ struct WaveStepper {
     }
 };
 
-template <typename T, typename Less>
-void insertionSort(std::vector<T>& vec, Less less) {
+template <typename T, typename Less> void insertionSort(std::vector<T>& vec, Less less) {
     const auto n = vec.size();
     auto* data = vec.data();
     for (size_t i = 1; i < n; ++i) {
@@ -638,18 +635,14 @@ inline void writeEmptyQuad(QSGGeometry::Point2D* v) {
 FocusGlowParticles::FocusGlowParticles(QQuickItem* parent)
     : QQuickItem(parent) {
     setFlag(ItemHasContents);
-    // Adaptive resting cadence (20 Hz -> 10 Hz after 3s idle) with elapsed-time delta: identical wave velocity,
-    // half the full-screen Wayland swaps and compositor recomposites while idle
-    m_shimmerTimer.setInterval(kShimmerActiveMs);
+    m_shimmerTimer.setInterval(kShimmerIntervalMs);
     QObject::connect(&m_shimmerTimer, &QTimer::timeout, this, [this] {
-        const double fallbackDt = static_cast<double>(m_shimmerTimer.interval()) * 0.001;
-        const double dt = m_shimmerClock.isValid()
-                              ? std::clamp(static_cast<double>(m_shimmerClock.restart()) * 0.001, 0.001, 0.15)
-                              : fallbackDt;
+        const double dt = std::clamp(static_cast<double>(m_shimmerClock.restart()) * 0.001, 0.001, 0.15);
         m_time += dt;
         m_idleTime += dt;
-        if (m_idleTime >= kShimmerIdleDelaySec && m_shimmerTimer.interval() != kShimmerIdleMs)
-            m_shimmerTimer.setInterval(kShimmerIdleMs);
+        // Leave the last ring in the scene without waking the full-screen drawer window.
+        if (m_idleTime >= kShimmerIdleDelaySec)
+            m_shimmerTimer.stop();
         if (m_ringSettledTicks < 2)
             ++m_ringSettledTicks;
         prepareRingPointCells();
@@ -657,24 +650,17 @@ FocusGlowParticles::FocusGlowParticles(QQuickItem* parent)
     });
 }
 
-void FocusGlowParticles::resetShimmerCadence() {
-    m_idleTime = 0.0;
-    if (m_shimmerTimer.interval() != kShimmerActiveMs)
-        m_shimmerTimer.setInterval(kShimmerActiveMs);
-}
-
 void FocusGlowParticles::syncShimmerTimer() {
+    m_idleTime = 0.0;
     const bool want =
         isVisible() && !m_active && m_gain > 0.0 && m_stripRect.width() > 0.0 && m_stripRect.height() > 0.0;
     if (want) {
         if (!m_shimmerTimer.isActive()) {
-            resetShimmerCadence();
-            m_shimmerClock.restart();
+            m_shimmerClock.start();
             m_shimmerTimer.start();
         }
-    } else if (m_shimmerTimer.isActive()) {
+    } else {
         m_shimmerTimer.stop();
-        m_shimmerClock.invalidate();
     }
 }
 
@@ -690,7 +676,7 @@ void FocusGlowParticles::geometryChange(const QRectF& newGeometry, const QRectF&
     if (newGeometry.size() != oldGeometry.size()) {
         m_ringGeomDirty = true;
         m_ringPointsCellsDirty = true;
-        resetShimmerCadence();
+        syncShimmerTimer();
         if (m_active && m_dotSize > 1.0)
             m_stageDirty = true;
         prepareRingPointCells();
@@ -1076,8 +1062,7 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, std::v
     }
 }
 
-void FocusGlowParticles::buildRingPointCells(
-    float viewW, float viewH, std::vector<RingPointVertex>& out) const {
+void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vector<RingPointVertex>& out) const {
     out.clear();
     const double rw = m_stripRect.width();
     const double rh = m_stripRect.height();
@@ -2108,13 +2093,12 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
                 writeClippedQuad(rv + 16, sx + inTL, sy + inTL, cWLeft, cHTop, viewW, viewH);
                 writeClippedQuad(rv + 20, sx + sw - corner - inTL, sy + inTL, cWRight, cHTop, viewW, viewH);
                 writeClippedQuad(rv + 24, sx + inTL, sy + sh - corner - inTL, cWLeft, cHBot, viewW, viewH);
-                writeClippedQuad(rv + 28, sx + sw - corner - inTL, sy + sh - corner - inTL, cWRight, cHBot, viewW,
-                    viewH);
+                writeClippedQuad(
+                    rv + 28, sx + sw - corner - inTL, sy + sh - corner - inTL, cWRight, cHBot, viewW, viewH);
             } else {
                 const float sideH = std::max(sh - corner * 2.0f, 1.0f);
                 writeClippedQuad(rv + 0, sx - reach, sy - reach, sw + reach * 2.0f, reach + corner, viewW, viewH);
-                writeClippedQuad(
-                    rv + 4, sx - reach, sy + sh - corner, sw + reach * 2.0f, reach + corner, viewW, viewH);
+                writeClippedQuad(rv + 4, sx - reach, sy + sh - corner, sw + reach * 2.0f, reach + corner, viewW, viewH);
                 writeClippedQuad(rv + 8, sx - reach, sy + corner, reach + corner, sideH, viewW, viewH);
                 writeClippedQuad(rv + 12, sx + sw - corner, sy + corner, reach + corner, sideH, viewW, viewH);
                 writeEmptyQuad(rv + 16);
@@ -2356,7 +2340,6 @@ void FocusGlowParticles::setStripRect(const QRectF& rect) {
     m_ringGeomDirty = true;
     m_ringPointsCellsDirty = true;
     m_ringSettledTicks = 0;
-    resetShimmerCadence();
     syncShimmerTimer();
     emit stripRectChanged();
     if (!m_active && m_gain > 0.0)
@@ -2372,7 +2355,6 @@ void FocusGlowParticles::setGain(qreal gain) {
         return;
     const bool wasVisible = m_gain > 0.0;
     m_gain = gain;
-    resetShimmerCadence();
     syncShimmerTimer();
     prepareRingPointCells();
     emit gainChanged();
@@ -2404,7 +2386,6 @@ void FocusGlowParticles::setActive(bool active) {
     if (m_active == active)
         return;
     m_active = active;
-    resetShimmerCadence();
     syncShimmerTimer();
     emit activeChanged();
 }

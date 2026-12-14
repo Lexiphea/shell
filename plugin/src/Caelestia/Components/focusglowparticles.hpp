@@ -185,7 +185,6 @@ private:
     void setActive(bool active);
     void setTargetTime(qreal t);
     void syncShimmerTimer();
-    void resetShimmerCadence();
 
     QColor m_ink = QColor::fromRgb(0xee, 0xea, 0xe2);
     qreal m_cell = 2.0;
