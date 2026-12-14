@@ -2,8 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import Caelestia.Config
 import qs.components
+import qs.components.containers
 import qs.services
 
 Item {
@@ -14,6 +16,7 @@ Item {
     required property bool sidebarOrSessionVisible
 
     property bool hovered
+    property bool allowSeparateSurface
     readonly property Brightness.Monitor monitor: Brightness.getMonitorForScreen(root.screen)
     readonly property bool shouldBeActive: screenState.osd && Config.osd.enabled && !(screenState.utilities && Config.utilities.enabled)
     property real offsetScale: shouldBeActive ? 0 : 1
@@ -72,15 +75,41 @@ Item {
         }
     }
 
+    // Keep the background in the drawer. Only the moving controls need a new frame.
+    // Let pointer events reach Interactions, which restores the controls here on hover.
+    StyledWindow {
+        id: controls
+
+        name: "osd"
+        screen: root.screen
+        visible: {
+            if (!root.allowSeparateSurface || root.hovered || root.sidebarOrSessionVisible)
+                return false;
+            if (!root.shouldBeActive || root.offsetScale !== 0 || content.status !== Loader.Ready)
+                return false;
+            return root.width > 0 && root.height > 0 && root.height <= root.screen.height;
+        }
+        implicitWidth: content.implicitWidth
+        implicitHeight: content.implicitHeight
+        anchors.top: true
+        anchors.right: true
+        // Match the drawer's integer position when the height is odd.
+        margins.top: Math.floor((root.screen.height - implicitHeight) / 2) // qmllint disable unqualified unresolved-type
+        WlrLayershell.exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Top
+        mask: Region {}
+    }
+
     Loader {
         id: content
 
+        parent: controls.backingWindowVisible ? controls.contentItem : root
         anchors.verticalCenter: parent.verticalCenter
         anchors.left: parent.left
 
         asynchronous: true
         // Preloaded once the monitor has had focus so the animation starts immediately
-        active: Config.osd.enabled && (root.screenState.preload || root.visible)
+        active: root.Config.osd.enabled && (root.screenState.preload || root.visible)
 
         sourceComponent: Content {
             monitor: root.monitor
