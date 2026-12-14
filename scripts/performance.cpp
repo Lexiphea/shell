@@ -119,6 +119,11 @@ private slots:
         };
 
         checkFrame(0, 22);
+        panel.setX(180);
+        checkFrame(0, 22);
+        const auto* material =
+            static_cast<const blobs::BlobMaterial*>(static_cast<QSGGeometryNode*>(node.get())->material());
+        QCOMPARE(material->m_rects[0].cx, 230.0f);
         checkFrame(8, 30);
         checkFrame(32, 40);
         // Parked above the screen, then partway back through the blend zone.
@@ -144,6 +149,106 @@ private slots:
         checkFrame(0, 22);
         group.setSmoothing(1);
         checkFrame(0, 2);
+    }
+
+    void panelCoverage() {
+        struct Rect : blobs::BlobRect {
+            using BlobRect::updatePaintNode;
+            using BlobRect::updatePolish;
+
+            void stretch() { m_deformMatrix.scale(1.25f, 1.0f); }
+        };
+
+        blobs::BlobGroup group;
+        group.setSmoothing(20);
+        blobs::BlobInvertedRect frame;
+        frame.setSize({ 800, 600 });
+        frame.setGroup(&group);
+        Rect panel;
+        panel.setSize({ 100, 60 });
+        panel.setDeformScale(0);
+        panel.setGroup(&group);
+
+        std::unique_ptr<QSGNode> node;
+        const auto checkPanel = [&](QPointF position, float padX, float padY) {
+            panel.setPosition(position);
+            panel.updatePolish();
+            node.reset(panel.updatePaintNode(node.release(), nullptr));
+            QVERIFY(node);
+            const auto* n = static_cast<QSGGeometryNode*>(node.get());
+            const auto* v = n->geometry()->vertexDataAsTexturedPoint2D();
+            QCOMPARE(v[0].x, -padX);
+            QCOMPARE(v[0].y, -padY);
+            QCOMPARE(v[3].x, 100 + padX);
+            QCOMPARE(v[3].y, 60 + padY);
+            const auto* mat = static_cast<const blobs::BlobMaterial*>(n->material());
+            for (int i = 0; i < 4; ++i) {
+                QCOMPARE(mat->m_paddedX + v[i].tx * mat->m_paddedW, static_cast<float>(position.x()) + v[i].x);
+                QCOMPARE(mat->m_paddedY + v[i].ty * mat->m_paddedH, static_cast<float>(position.y()) + v[i].y);
+            }
+        };
+
+        checkPanel({ 200, -65 }, 20, 6);
+        checkPanel({ 805, 100 }, 6, 20);
+        checkPanel({ 805, -65 }, 6, 6);
+        checkPanel({ 200, 200 }, 20, 20);
+        checkPanel({ 240, 220 }, 20, 20); // Same local quad, new shader coordinates
+        panel.stretch();
+        checkPanel({ 805, 100 }, 32.5f, 32.5f);
+    }
+
+    void panelPairs() {
+        struct Frame : blobs::BlobInvertedRect {
+            using BlobShape::m_cachedRects;
+            using BlobShape::updatePolish;
+        };
+
+        struct PanelRect : blobs::BlobRect {
+            mutable int checks = 0;
+
+            bool isExcluded(const BlobShape* other) const override {
+                ++checks;
+                return BlobRect::isExcluded(other);
+            }
+        };
+
+        blobs::BlobGroup group;
+        group.setSmoothing(20);
+        Frame frame;
+        frame.setSize({ 800, 600 });
+        frame.setGroup(&group);
+        PanelRect left, right, far;
+        for (auto* panel : { &left, &right, &far }) {
+            panel->setSize({ 100, 60 });
+            panel->setRadius(16);
+            panel->setGroup(&group);
+        }
+        left.setPosition({ 100, 100 });
+        right.setPosition({ 200, 100 });
+        far.setPosition({ 600, 100 });
+        frame.updatePolish();
+        const auto& rects = frame.m_cachedRects;
+        QCOMPARE(rects.size(), 3);
+        QCOMPARE(rects[0].radius[0], 2.0f);
+        QCOMPARE(rects[2].radius[0], 16.0f);
+        // Each pair needs at most one check in each direction.
+        QVERIFY(left.checks + right.checks + far.checks <= 6);
+
+        auto excluded = right.exclude();
+        excluded.append(&excluded, &left);
+        frame.updatePolish();
+        QCOMPARE(rects[0].excludeMask, 2u);
+        QCOMPARE(rects[1].excludeMask, 1u);
+        QCOMPARE(rects[2].excludeMask, 0u);
+        QCOMPARE(rects[0].radius[0], 16.0f);
+
+        excluded.clear(&excluded);
+        right.setX(210);
+        frame.updatePolish();
+        QCOMPARE(rects[0].excludeMask, 0u);
+        QCOMPARE(rects[1].excludeMask, 0u);
+        QCOMPARE(rects[0].radius[0], 8.0f);
+        QCOMPARE(rects[1].radius[3], 8.0f);
     }
 
     void focusGlowRest() {

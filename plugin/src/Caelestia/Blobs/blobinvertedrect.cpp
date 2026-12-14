@@ -5,6 +5,7 @@
 #include <qsgnode.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "blobgroup.hpp"
@@ -57,16 +58,11 @@ float BlobInvertedRect::frameInset(float pad) const {
     if (m_cachedHasAnySink || m_cachedInvertedRadius > 0 || (window() && window()->effectiveDevicePixelRatio() < 1))
         return full;
 
-    // For an undeformed panel outside the inner edge, blob.frag gives the
-    // facing axis full proximity. Beyond two pixels its gradient weight is
-    // the axial distance divided by the box distance. The boosted SDF is
-    // therefore at least four times the axial distance.
-    // Thus a separation of pad / 4 rules out blending, even at a corner.
-    constexpr float identity[] = { 1, 0, 0, 1 };
-    const float reach = std::max(2.0f, pad * 0.25f);
+    // Panels outside the inner edge have full proximity on the facing axis.
+    const float reach = BlobRectData::blendReach(pad, 1.0f);
     float inset = fringe;
     for (const auto& r : m_cachedRects) {
-        if (!std::ranges::equal(r.invDeform, identity) || r.minEig < 1)
+        if (!r.undeformed())
             return full;
         const float gapX = std::abs(r.cx - m_cachedInvertedInner[0]) - m_cachedInvertedInner[2] - r.hw;
         const float gapY = std::abs(r.cy - m_cachedInvertedInner[1]) - m_cachedInvertedInner[3] - r.hh;
@@ -135,6 +131,12 @@ QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData
     // Update vertex positions and texture coordinates
     auto* v = node->geometry()->vertexDataAsTexturedPoint2D();
 
+    // Local origin is always (0, 0). The outer size and hole determine all eight vertices.
+    const std::array bounds{ x1, y1, holeLeft, holeTop, holeRight, holeBot };
+    if (!needsRebuild && bounds == std::array{ v[2].x, v[2].y, v[4].x, v[4].y, v[6].x, v[6].y }) {
+        updateMaterial(node);
+        return node;
+    }
     // Outer corners
     v[0].set(x0, y0, 0.0f, 0.0f);
     v[1].set(x1, y0, 1.0f, 0.0f);

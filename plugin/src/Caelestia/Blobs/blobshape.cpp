@@ -1,9 +1,11 @@
 #include "blobshape.hpp"
 
+#include <qquickwindow.h>
 #include <qsggeometry.h>
 #include <qsgnode.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "blobgroup.hpp"
@@ -287,20 +289,17 @@ void BlobShape::collectNearbyRects(float pad, RectShapes& rectShapes) {
 }
 
 void BlobShape::computeExcludeMasks(const RectShapes& rectShapes) {
-    // Bit j in entry i is set iff rect i excludes rect j or rect j excludes rect i.
-    // The shader uses this to avoid smin between excluded pairs.
+    // collectNearbyRects starts with empty masks. Each pair sets both bits.
     const auto cachedCount = m_cachedRects.size();
     for (qsizetype i = 0; i < cachedCount; ++i) {
-        quint32 mask = 0;
         const BlobShape* si = rectShapes[i];
-        for (qsizetype j = 0; j < cachedCount; ++j) {
-            if (j == i)
-                continue;
+        for (qsizetype j = i + 1; j < cachedCount; ++j) {
             const BlobShape* sj = rectShapes[j];
-            if (si->isExcluded(sj) || sj->isExcluded(si))
-                mask |= (1u << static_cast<quint32>(j));
+            if (si->isExcluded(sj) || sj->isExcluded(si)) {
+                m_cachedRects[i].excludeMask |= 1u << j;
+                m_cachedRects[j].excludeMask |= 1u << i;
+            }
         }
-        m_cachedRects[i].excludeMask = mask;
     }
 }
 
@@ -397,9 +396,15 @@ void BlobShape::accumulateNeighbourFill(
         if (excludeMask & (1u << static_cast<quint32>(j)))
             continue;
 
-        // Square each corner only near rj's edge; keep full radius far outside AND
-        // deep inside rj (buried, so it can't crease the visible junction).
         const auto& rj = m_cachedRects[j];
+        // The frame sees every panel. Skip all four distances if neither
+        // edge on one axis can put a corner within the smoothing range.
+        const float dx = std::min(std::abs(cornerX[0] - rj.cx), std::abs(cornerX[2] - rj.cx)) - rj.hw;
+        const float dy = std::min(std::abs(cornerY[0] - rj.cy), std::abs(cornerY[2] - rj.cy)) - rj.hh;
+        if (dx >= smoothFactor || dy >= smoothFactor)
+            continue;
+
+        // Only square corners near the edge. Buried corners retain their radius.
         for (int k = 0; k < 4; ++k) {
             const float sd = cpuSdBox(cornerX[k], cornerY[k], rj.cx, rj.cy, rj.hw, rj.hh);
             factors[k] = std::min(factors[k], cornerFillFactor(sd, smoothFactor));
@@ -478,10 +483,30 @@ QSGNode* BlobShape::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data)
     const float x1 = x0 + static_cast<float>(m_localPaddedRect.width());
     const float y1 = y0 + static_cast<float>(m_localPaddedRect.height());
 
-    v[0].set(x0, y0, 0.0f, 0.0f);
-    v[1].set(x1, y0, 1.0f, 0.0f);
-    v[2].set(x0, y1, 0.0f, 1.0f);
-    v[3].set(x1, y1, 1.0f, 1.0f);
+    // Trim only the draw quad. Neighbour searches and shader coordinates
+    // still use the original bounds. Keep a pixel for rounding at the edge.
+    float dx = 0, dy = 0;
+    if (m_cachedMyIndex >= 0 && m_cachedHasInverted) {
+        const auto& r = m_cachedRects.at(m_cachedMyIndex);
+        if ((r.xProx > 0 || r.yProx > 0) && r.undeformed() &&
+            (!window() || window()->effectiveDevicePixelRatio() >= 1)) {
+            const auto pad = static_cast<float>(m_group->smoothing());
+            dx = std::max(0.0f, pad - BlobRectData::blendReach(pad, r.xProx) - 1.0f);
+            dy = std::max(0.0f, pad - BlobRectData::blendReach(pad, r.yProx) - 1.0f);
+        }
+    }
+    const float u = dx > 0 ? dx / (x1 - x0) : 0;
+    const float t = dy > 0 ? dy / (y1 - y0) : 0;
+    // Reuse only an exact match. Translation still changes the shader coordinates.
+    const std::array quad{ x0 + dx, y0 + dy, x1 - dx, y1 - dy, u, t };
+    if (oldNode && quad == std::array{ v[0].x, v[0].y, v[3].x, v[3].y, v[0].tx, v[0].ty }) {
+        updateMaterial(node);
+        return node;
+    }
+    v[0].set(x0 + dx, y0 + dy, u, t);
+    v[1].set(x1 - dx, y0 + dy, 1 - u, t);
+    v[2].set(x0 + dx, y1 - dy, u, 1 - t);
+    v[3].set(x1 - dx, y1 - dy, 1 - u, 1 - t);
 
     node->markDirty(QSGNode::DirtyGeometry);
 
