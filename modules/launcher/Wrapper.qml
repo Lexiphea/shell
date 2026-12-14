@@ -14,7 +14,11 @@ Item {
     required property ScreenState screenState
     required property var panels
 
-    readonly property bool shouldBeActive: screenState.launcher && Config.launcher.enabled
+    // A screen has a launcher per surface, and only the available one opens
+    property bool available: true
+    property bool preload: screenState.preload
+
+    readonly property bool shouldBeActive: available && screenState.launcher && Config.launcher.enabled
 
     readonly property real maxHeight: {
         let max = screen.height - Config.border.thickness * 2 + Tokens.padding.extraLarge;
@@ -53,7 +57,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
 
         // Preloaded once the monitor has had focus so the animation starts immediately
-        active: Config.launcher.enabled && (root.screenState.preload || root.visible)
+        active: Config.launcher.enabled && (root.preload || root.visible)
 
         sourceComponent: Content {
             screenState: root.screenState

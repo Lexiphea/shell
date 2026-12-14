@@ -75,10 +75,12 @@ Singleton {
     }
 
     function reloadHyprRules(): void {
-        Hypr.setLayerRules("caelestia-drawers", {
-            blur: transparency.enabled,
-            ignore_alpha: Math.max(0, transparency.base - 0.03)
-        });
+        // The launcher has a surface of its own over a fullscreen window
+        for (const namespace of ["caelestia-drawers", "caelestia-launcher"])
+            Hypr.setLayerRules(namespace, {
+                blur: transparency.enabled,
+                ignore_alpha: Math.max(0, transparency.base - 0.03)
+            });
     }
 
     function requestReloadHyprRules(): void {
