@@ -28,8 +28,8 @@ struct BlobRectData {
     quint32 excludeMask = 0;
 
     [[nodiscard]] bool undeformed() const {
-        constexpr float identity[] = { 1, 0, 0, 1 };
-        return std::ranges::equal(invDeform, identity) && minEig >= 1;
+        constexpr float k_identity[] = { 1, 0, 0, 1 };
+        return std::ranges::equal(invDeform, k_identity) && minEig >= 1;
     }
 
     // For an undeformed panel, blob.frag uses gradient weights beyond two

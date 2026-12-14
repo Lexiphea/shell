@@ -21,7 +21,7 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kR2X = 0.7548776662;
 constexpr double kR2Y = 0.5698402910;
-constexpr int kShimmerIntervalMs = 50;
+constexpr int k_shimmerIntervalMs = 50;
 
 const QSGGeometry::AttributeSet& dotAttributes() {
     static const QSGGeometry::Attribute kAttrs[] = {
@@ -634,7 +634,7 @@ inline void writeEmptyQuad(QSGGeometry::Point2D* v) {
 FocusGlowParticles::FocusGlowParticles(QQuickItem* parent)
     : QQuickItem(parent) {
     setFlag(ItemHasContents);
-    m_shimmerTimer.setInterval(kShimmerIntervalMs);
+    m_shimmerTimer.setInterval(k_shimmerIntervalMs);
     QObject::connect(&m_shimmerTimer, &QTimer::timeout, this, [this] {
         const double dt = std::clamp(static_cast<double>(m_shimmerClock.restart()) * 0.001, 0.001, 0.15);
         m_time += dt;

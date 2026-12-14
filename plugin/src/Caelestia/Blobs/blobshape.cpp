@@ -296,8 +296,8 @@ void BlobShape::computeExcludeMasks(const RectShapes& rectShapes) {
         for (qsizetype j = i + 1; j < cachedCount; ++j) {
             const BlobShape* sj = rectShapes[j];
             if (si->isExcluded(sj) || sj->isExcluded(si)) {
-                m_cachedRects[i].excludeMask |= 1u << j;
-                m_cachedRects[j].excludeMask |= 1u << i;
+                m_cachedRects[i].excludeMask |= 1u << static_cast<quint32>(j);
+                m_cachedRects[j].excludeMask |= 1u << static_cast<quint32>(i);
             }
         }
     }
@@ -485,7 +485,8 @@ QSGNode* BlobShape::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data)
 
     // Trim only the draw quad. Neighbour searches and shader coordinates
     // still use the original bounds. Keep a pixel for rounding at the edge.
-    float dx = 0, dy = 0;
+    float dx = 0;
+    float dy = 0;
     if (m_cachedMyIndex >= 0 && m_cachedHasInverted) {
         const auto& r = m_cachedRects.at(m_cachedMyIndex);
         if ((r.xProx > 0 || r.yProx > 0) && r.undeformed() &&

@@ -53,14 +53,14 @@ void setFrameIndices(quint16* idx) {
 
 float BlobInvertedRect::frameInset(float pad) const {
     // The frame can only blend with a panel within the smoothing distance.
-    constexpr float fringe = 2.0f;
-    const float full = std::min(pad * 2.0f, pad + std::max(0.0f, m_cachedInvertedRadius) + fringe);
+    constexpr float k_fringe = 2.0f;
+    const float full = std::min(pad * 2.0f, pad + std::max(0.0f, m_cachedInvertedRadius) + k_fringe);
     if (m_cachedHasAnySink || m_cachedInvertedRadius > 0 || (window() && window()->effectiveDevicePixelRatio() < 1))
         return full;
 
     // Panels outside the inner edge have full proximity on the facing axis.
     const float reach = BlobRectData::blendReach(pad, 1.0f);
-    float inset = fringe;
+    float inset = k_fringe;
     for (const auto& r : m_cachedRects) {
         if (!r.undeformed())
             return full;
@@ -69,7 +69,7 @@ float BlobInvertedRect::frameInset(float pad) const {
         const float gap = std::max(gapX, gapY);
         if (gap < 0)
             return full;
-        inset = std::max(inset, fringe + reach - gap);
+        inset = std::max(inset, k_fringe + reach - gap);
     }
     return std::min(inset, full);
 }
