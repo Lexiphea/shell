@@ -154,7 +154,9 @@ private slots:
         glow.setStripRect(first);
         glow.setGain(1.0);
 
-        QTRY_VERIFY_WITH_TIMEOUT(glow.time() >= 3.0, 6000);
+        // Staying on one window does not imply that the user stopped typing.
+        QTRY_VERIFY_WITH_TIMEOUT(glow.time() >= 3.25, 5000);
+        glow.setShimmerPaused(true);
         const auto resting = glow.time();
         QTest::qWait(250);
         QCOMPARE(glow.time(), resting);
@@ -162,7 +164,11 @@ private slots:
         QCOMPARE(glow.stripRect(), first);
 
         glow.setWidth(810);
+        QTest::qWait(150);
+        QCOMPARE(glow.time(), resting);
+        glow.setShimmerPaused(false);
         QTRY_VERIFY(glow.time() > resting);
+        glow.setShimmerPaused(true);
         glow.startTransition(first, second);
         QVERIFY(glow.active());
         for (int i = 0; i < 60 && glow.active(); ++i)
@@ -170,6 +176,9 @@ private slots:
         QVERIFY(!glow.active());
         glow.setStripRect(second);
         const auto landed = glow.time();
+        QTest::qWait(150);
+        QCOMPARE(glow.time(), landed);
+        glow.setShimmerPaused(false);
         QTRY_VERIFY(glow.time() > landed);
     }
 

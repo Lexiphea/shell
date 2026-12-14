@@ -22,7 +22,6 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kR2X = 0.7548776662;
 constexpr double kR2Y = 0.5698402910;
 constexpr int kShimmerIntervalMs = 50;
-constexpr double kShimmerIdleDelaySec = 3.0;
 
 const QSGGeometry::AttributeSet& dotAttributes() {
     static const QSGGeometry::Attribute kAttrs[] = {
@@ -639,10 +638,6 @@ FocusGlowParticles::FocusGlowParticles(QQuickItem* parent)
     QObject::connect(&m_shimmerTimer, &QTimer::timeout, this, [this] {
         const double dt = std::clamp(static_cast<double>(m_shimmerClock.restart()) * 0.001, 0.001, 0.15);
         m_time += dt;
-        m_idleTime += dt;
-        // Leave the last ring in the scene without waking the full-screen drawer window.
-        if (m_idleTime >= kShimmerIdleDelaySec)
-            m_shimmerTimer.stop();
         if (m_ringSettledTicks < 2)
             ++m_ringSettledTicks;
         prepareRingPointCells();
@@ -651,9 +646,7 @@ FocusGlowParticles::FocusGlowParticles(QQuickItem* parent)
 }
 
 void FocusGlowParticles::syncShimmerTimer() {
-    m_idleTime = 0.0;
-    const bool want =
-        isVisible() && !m_active && m_gain > 0.0 && m_stripRect.width() > 0.0 && m_stripRect.height() > 0.0;
+    const bool want = isVisible() && !m_active && !m_shimmerPaused && m_gain > 0.0 && !m_stripRect.isEmpty();
     if (want) {
         if (!m_shimmerTimer.isActive()) {
             m_shimmerClock.start();
@@ -2360,6 +2353,18 @@ void FocusGlowParticles::setGain(qreal gain) {
     emit gainChanged();
     if (!m_active && (wasVisible || m_gain > 0.0))
         update();
+}
+
+bool FocusGlowParticles::shimmerPaused() const {
+    return m_shimmerPaused;
+}
+
+void FocusGlowParticles::setShimmerPaused(bool paused) {
+    if (m_shimmerPaused == paused)
+        return;
+    m_shimmerPaused = paused;
+    syncShimmerTimer();
+    emit shimmerPausedChanged();
 }
 
 qreal FocusGlowParticles::time() const {
