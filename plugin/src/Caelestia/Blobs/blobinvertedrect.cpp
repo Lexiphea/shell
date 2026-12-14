@@ -1,9 +1,11 @@
 #include "blobinvertedrect.hpp"
 
+#include <qquickwindow.h>
 #include <qsggeometry.h>
 #include <qsgnode.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include "blobgroup.hpp"
 #include "blobmaterial.hpp"
@@ -48,6 +50,34 @@ void setFrameIndices(quint16* idx) {
 
 } // namespace
 
+float BlobInvertedRect::frameInset(float pad) const {
+    // The frame can only blend with a panel within the smoothing distance.
+    constexpr float fringe = 2.0f;
+    const float full = std::min(pad * 2.0f, pad + std::max(0.0f, m_cachedInvertedRadius) + fringe);
+    if (m_cachedHasAnySink || m_cachedInvertedRadius > 0 || (window() && window()->effectiveDevicePixelRatio() < 1))
+        return full;
+
+    // For an undeformed panel outside the inner edge, blob.frag gives the
+    // facing axis full proximity. Beyond two pixels its gradient weight is
+    // the axial distance divided by the box distance. The boosted SDF is
+    // therefore at least four times the axial distance.
+    // Thus a separation of pad / 4 rules out blending, even at a corner.
+    constexpr float identity[] = { 1, 0, 0, 1 };
+    const float reach = std::max(2.0f, pad * 0.25f);
+    float inset = fringe;
+    for (const auto& r : m_cachedRects) {
+        if (!std::ranges::equal(r.invDeform, identity) || r.minEig < 1)
+            return full;
+        const float gapX = std::abs(r.cx - m_cachedInvertedInner[0]) - m_cachedInvertedInner[2] - r.hw;
+        const float gapY = std::abs(r.cy - m_cachedInvertedInner[1]) - m_cachedInvertedInner[3] - r.hh;
+        const float gap = std::max(gapX, gapY);
+        if (gap < 0)
+            return full;
+        inset = std::max(inset, fringe + reach - gap);
+    }
+    return std::min(inset, full);
+}
+
 QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) {
     Q_UNUSED(data);
 
@@ -56,12 +86,7 @@ QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData
         return nullptr;
     }
 
-    const auto pad = static_cast<float>(m_group->smoothing());
-
-    // Past the smoothing distance the frame can't blend with or take a pixel
-    // from a panel. Allow for rounded corners and an antialiasing fringe,
-    // without growing the existing mesh for small pads or large radii.
-    const float inset = std::min(pad * 2.0f, pad + std::max(0.0f, m_cachedInvertedRadius) + 2.0f);
+    const float inset = frameInset(static_cast<float>(m_group->smoothing()));
     const float holeLeft = static_cast<float>(m_borderLeft) + inset;
     const float holeTop = static_cast<float>(m_borderTop) + inset;
     const float holeRight = static_cast<float>(width() - m_borderRight) - inset;

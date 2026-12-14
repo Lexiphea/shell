@@ -14,6 +14,7 @@
 
 #include "Blobs/blobgroup.hpp"
 #include "Blobs/blobinvertedrect.hpp"
+#include "Blobs/blobrect.hpp"
 #include "Components/calendargrid.hpp"
 #include "Components/focusglowparticles.hpp"
 #include "Config/fontbuilder.hpp"
@@ -96,6 +97,12 @@ private slots:
         frame.setBorderRight(10);
         frame.setBorderBottom(20);
 
+        blobs::BlobRect panel;
+        panel.setSize(QSizeF(100, 60));
+        panel.setPosition({ 100, 20 });
+        panel.setDeformScale(0);
+        panel.setGroup(&group);
+
         std::unique_ptr<QSGNode> node;
         const auto checkFrame = [&](int radius, float inset) {
             frame.setRadius(radius);
@@ -114,6 +121,27 @@ private slots:
         checkFrame(0, 22);
         checkFrame(8, 30);
         checkFrame(32, 40);
+        // Parked above the screen, then partway back through the blend zone.
+        panel.setY(-35);
+        checkFrame(0, 2);
+        {
+            blobs::BlobRect right;
+            right.setSize({ 40, 100 });
+            right.setDeformScale(0);
+            right.setGroup(&group);
+            right.setPosition({ 793, 100 });
+            checkFrame(0, 4);
+            right.setX(785);
+            checkFrame(0, 22);
+        }
+        panel.setY(-34.75);
+        checkFrame(0, 2.25f);
+        panel.setY(-35);
+        checkFrame(8, 30);
+        panel.setY(-40); // Deep enough to sink the border
+        checkFrame(0, 22);
+        panel.setY(20);
+        checkFrame(0, 22);
         group.setSmoothing(1);
         checkFrame(0, 2);
     }
