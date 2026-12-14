@@ -245,6 +245,7 @@ Item {
         reach: root.reach
         stripRect: root.stripRect
         gain: root.gain
+        shimmerPaused: FocusGlow.idle
 
         onFinished: {
             if (root.shown) {

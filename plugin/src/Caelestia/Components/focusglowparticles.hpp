@@ -26,6 +26,7 @@ class FocusGlowParticles : public QQuickItem {
     Q_PROPERTY(qreal reach READ reach WRITE setReach NOTIFY reachChanged)
     Q_PROPERTY(QRectF stripRect READ stripRect WRITE setStripRect NOTIFY stripRectChanged)
     Q_PROPERTY(qreal gain READ gain WRITE setGain NOTIFY gainChanged)
+    Q_PROPERTY(bool shimmerPaused READ shimmerPaused WRITE setShimmerPaused NOTIFY shimmerPausedChanged)
     Q_PROPERTY(qreal time READ time WRITE setTime NOTIFY timeChanged)
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
     Q_PROPERTY(qreal targetTime READ targetTime NOTIFY targetTimeChanged)
@@ -62,6 +63,9 @@ public:
     [[nodiscard]] qreal gain() const;
     void setGain(qreal gain);
 
+    [[nodiscard]] bool shimmerPaused() const;
+    void setShimmerPaused(bool paused);
+
     [[nodiscard]] qreal time() const;
     void setTime(qreal time);
 
@@ -77,6 +81,7 @@ signals:
     void reachChanged();
     void stripRectChanged();
     void gainChanged();
+    void shimmerPausedChanged();
     void timeChanged();
     void activeChanged();
     void targetTimeChanged();
@@ -185,7 +190,6 @@ private:
     void setActive(bool active);
     void setTargetTime(qreal t);
     void syncShimmerTimer();
-    void resetShimmerCadence();
 
     QColor m_ink = QColor::fromRgb(0xee, 0xea, 0xe2);
     qreal m_cell = 2.0;
@@ -196,10 +200,10 @@ private:
     QRectF m_stripRect;
     qreal m_gain = 0.0;
     double m_time = 0.0;
-    double m_idleTime = 0.0;
 
     QTimer m_shimmerTimer;
     QElapsedTimer m_shimmerClock;
+    bool m_shimmerPaused = false;
     bool m_active = false;
     bool m_firstTick = false;
     bool m_hasCarry = false;

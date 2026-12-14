@@ -263,6 +263,21 @@ StyledWindow {
             bar: bar
             borderThickness: root.borderThickness
 
+            // A separate layer cannot follow the drawer's transforms or stack between overlapping panels.
+            osd.allowSeparateSurface: {
+                if (!root.screenState.osd || !root.visible || ShellState.locked)
+                    return false;
+                if (root.hasFullscreen || root.fsTransitionProg !== 0 || root.hasSpecialWorkspace)
+                    return false;
+                if (root.devicePixelRatio !== 1 || root.borderThickness !== 0)
+                    return false;
+                if (panels.dashboard.visible || panels.launcher.visible || panels.notifications.visible || panels.popoutsWrapper.visible || panels.utilities.visible)
+                    return false;
+
+                const m = osdBg.rawDeformMatrix;
+                return m.m11 === 1 && m.m22 === 1 && m.m12 === 0;
+            }
+
             utilities.horizontalStretch: (sidebarBg.rawDeformMatrix.m11 - 1) / 2 + 1
             utilities.deformMatrix: utilsBg.rawDeformMatrix
 

@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import Caelestia.Config
 import Caelestia.State
 import qs.services
@@ -20,6 +21,7 @@ Singleton {
     readonly property var enabledScreens: Screens.screens.filter(s => GlobalConfig.forScreen(s.name).focusGlow.enabled)
     readonly property bool anyEnabled: enabledScreens.length > 0
     readonly property bool active: anyEnabled && !ShellState.locked && !RuntimeState.gameMode
+    readonly property bool idle: idleMonitor.isIdle
     property string globalAddress: ""
     property rect globalRect: Qt.rect(0, 0, 0, 0)
     property int globalMonitor: -1
@@ -77,6 +79,15 @@ Singleton {
             Hypr.extras.refreshActiveWindow();
             updateGlobal();
         }
+    }
+
+    // A stationary window can still be receiving keyboard or pointer input.
+    IdleMonitor {
+        id: idleMonitor
+
+        enabled: scope.active
+        timeout: 3
+        respectInhibitors: false
     }
 
     Connections {

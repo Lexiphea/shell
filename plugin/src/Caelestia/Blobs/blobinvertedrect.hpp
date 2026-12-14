@@ -45,6 +45,8 @@ protected:
     void unregisterFromGroup() override;
 
 private:
+    [[nodiscard]] float frameInset(float pad) const;
+
     qreal m_borderLeft = 0;
     qreal m_borderRight = 0;
     qreal m_borderTop = 0;

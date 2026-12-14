@@ -4,6 +4,7 @@
 #include <qpainter.h>
 #include <qprocess.h>
 #include <qquickwindow.h>
+#include <qsggeometry.h>
 #include <qsgtexture.h>
 #include <qsignalspy.h>
 #include <qtemporarydir.h>
@@ -11,7 +12,11 @@
 
 #include <memory>
 
+#include "Blobs/blobgroup.hpp"
+#include "Blobs/blobinvertedrect.hpp"
+#include "Blobs/blobrect.hpp"
 #include "Components/calendargrid.hpp"
+#include "Components/focusglowparticles.hpp"
 #include "Config/fontbuilder.hpp"
 #include "Images/cachingimageprovider.hpp"
 #include "Images/decoder.hpp"
@@ -74,6 +79,212 @@ private slots:
             QCOMPARE(monitor.starts, opens);
         }
         QCOMPARE(monitor.stops, opens);
+    }
+
+    void frameCoverage() {
+        struct Frame : blobs::BlobInvertedRect {
+            using BlobInvertedRect::updatePaintNode;
+            using BlobInvertedRect::updatePolish;
+        };
+
+        blobs::BlobGroup group;
+        group.setSmoothing(20);
+        Frame frame;
+        frame.setGroup(&group);
+        frame.setSize(QSizeF(800, 600));
+        frame.setBorderLeft(50);
+        frame.setBorderTop(30);
+        frame.setBorderRight(10);
+        frame.setBorderBottom(20);
+
+        blobs::BlobRect panel;
+        panel.setSize(QSizeF(100, 60));
+        panel.setPosition({ 100, 20 });
+        panel.setDeformScale(0);
+        panel.setGroup(&group);
+
+        std::unique_ptr<QSGNode> node;
+        const auto checkFrame = [&](int radius, float inset) {
+            frame.setRadius(radius);
+            frame.updatePolish();
+            node.reset(frame.updatePaintNode(node.release(), nullptr));
+            QVERIFY(node);
+            const auto* geometry = static_cast<QSGGeometryNode*>(node.get())->geometry();
+            QCOMPARE(geometry->vertexCount(), 8);
+            const auto* v = geometry->vertexDataAsTexturedPoint2D();
+            QCOMPARE(v[4].x, 50 + inset);
+            QCOMPARE(v[4].y, 30 + inset);
+            QCOMPARE(v[6].x, 790 - inset);
+            QCOMPARE(v[6].y, 580 - inset);
+        };
+
+        checkFrame(0, 22);
+        panel.setX(180);
+        checkFrame(0, 22);
+        const auto* material =
+            static_cast<const blobs::BlobMaterial*>(static_cast<QSGGeometryNode*>(node.get())->material());
+        QCOMPARE(material->m_rects[0].cx, 230.0f);
+        checkFrame(8, 30);
+        checkFrame(32, 40);
+        // Parked above the screen, then partway back through the blend zone.
+        panel.setY(-35);
+        checkFrame(0, 2);
+        {
+            blobs::BlobRect right;
+            right.setSize({ 40, 100 });
+            right.setDeformScale(0);
+            right.setGroup(&group);
+            right.setPosition({ 793, 100 });
+            checkFrame(0, 4);
+            right.setX(785);
+            checkFrame(0, 22);
+        }
+        panel.setY(-34.75);
+        checkFrame(0, 2.25f);
+        panel.setY(-35);
+        checkFrame(8, 30);
+        panel.setY(-40); // Deep enough to sink the border
+        checkFrame(0, 22);
+        panel.setY(20);
+        checkFrame(0, 22);
+        group.setSmoothing(1);
+        checkFrame(0, 2);
+    }
+
+    void panelCoverage() {
+        struct Rect : blobs::BlobRect {
+            using BlobRect::updatePaintNode;
+            using BlobRect::updatePolish;
+
+            void stretch() { m_deformMatrix.scale(1.25f, 1.0f); }
+        };
+
+        blobs::BlobGroup group;
+        group.setSmoothing(20);
+        blobs::BlobInvertedRect frame;
+        frame.setSize({ 800, 600 });
+        frame.setGroup(&group);
+        Rect panel;
+        panel.setSize({ 100, 60 });
+        panel.setDeformScale(0);
+        panel.setGroup(&group);
+
+        std::unique_ptr<QSGNode> node;
+        const auto checkPanel = [&](QPointF position, float padX, float padY) {
+            panel.setPosition(position);
+            panel.updatePolish();
+            node.reset(panel.updatePaintNode(node.release(), nullptr));
+            QVERIFY(node);
+            const auto* n = static_cast<QSGGeometryNode*>(node.get());
+            const auto* v = n->geometry()->vertexDataAsTexturedPoint2D();
+            QCOMPARE(v[0].x, -padX);
+            QCOMPARE(v[0].y, -padY);
+            QCOMPARE(v[3].x, 100 + padX);
+            QCOMPARE(v[3].y, 60 + padY);
+            const auto* mat = static_cast<const blobs::BlobMaterial*>(n->material());
+            for (int i = 0; i < 4; ++i) {
+                QCOMPARE(mat->m_paddedX + v[i].tx * mat->m_paddedW, static_cast<float>(position.x()) + v[i].x);
+                QCOMPARE(mat->m_paddedY + v[i].ty * mat->m_paddedH, static_cast<float>(position.y()) + v[i].y);
+            }
+        };
+
+        checkPanel({ 200, -65 }, 20, 6);
+        checkPanel({ 805, 100 }, 6, 20);
+        checkPanel({ 805, -65 }, 6, 6);
+        checkPanel({ 200, 200 }, 20, 20);
+        checkPanel({ 240, 220 }, 20, 20); // Same local quad, new shader coordinates
+        panel.stretch();
+        checkPanel({ 805, 100 }, 32.5f, 32.5f);
+    }
+
+    void panelPairs() {
+        struct Frame : blobs::BlobInvertedRect {
+            using BlobShape::m_cachedRects;
+            using BlobShape::updatePolish;
+        };
+
+        struct PanelRect : blobs::BlobRect {
+            mutable int checks = 0;
+
+            bool isExcluded(const BlobShape* other) const override {
+                ++checks;
+                return BlobRect::isExcluded(other);
+            }
+        };
+
+        blobs::BlobGroup group;
+        group.setSmoothing(20);
+        Frame frame;
+        frame.setSize({ 800, 600 });
+        frame.setGroup(&group);
+        PanelRect left, right, far;
+        for (auto* panel : { &left, &right, &far }) {
+            panel->setSize({ 100, 60 });
+            panel->setRadius(16);
+            panel->setGroup(&group);
+        }
+        left.setPosition({ 100, 100 });
+        right.setPosition({ 200, 100 });
+        far.setPosition({ 600, 100 });
+        frame.updatePolish();
+        const auto& rects = frame.m_cachedRects;
+        QCOMPARE(rects.size(), 3);
+        QCOMPARE(rects[0].radius[0], 2.0f);
+        QCOMPARE(rects[2].radius[0], 16.0f);
+        // Each pair needs at most one check in each direction.
+        QVERIFY(left.checks + right.checks + far.checks <= 6);
+
+        auto excluded = right.exclude();
+        excluded.append(&excluded, &left);
+        frame.updatePolish();
+        QCOMPARE(rects[0].excludeMask, 2u);
+        QCOMPARE(rects[1].excludeMask, 1u);
+        QCOMPARE(rects[2].excludeMask, 0u);
+        QCOMPARE(rects[0].radius[0], 16.0f);
+
+        excluded.clear(&excluded);
+        right.setX(210);
+        frame.updatePolish();
+        QCOMPARE(rects[0].excludeMask, 0u);
+        QCOMPARE(rects[1].excludeMask, 0u);
+        QCOMPARE(rects[0].radius[0], 8.0f);
+        QCOMPARE(rects[1].radius[3], 8.0f);
+    }
+
+    void focusGlowRest() {
+        components::FocusGlowParticles glow;
+        glow.setSize(QSizeF(800, 600));
+        const QRectF first(20, 20, 320, 480);
+        const QRectF second(400, 20, 320, 480);
+        glow.setStripRect(first);
+        glow.setGain(1.0);
+
+        // Staying on one window does not imply that the user stopped typing.
+        QTRY_VERIFY_WITH_TIMEOUT(glow.time() >= 3.25, 5000);
+        glow.setShimmerPaused(true);
+        const auto resting = glow.time();
+        QTest::qWait(250);
+        QCOMPARE(glow.time(), resting);
+        QCOMPARE(glow.gain(), 1.0);
+        QCOMPARE(glow.stripRect(), first);
+
+        glow.setWidth(810);
+        QTest::qWait(150);
+        QCOMPARE(glow.time(), resting);
+        glow.setShimmerPaused(false);
+        QTRY_VERIFY(glow.time() > resting);
+        glow.setShimmerPaused(true);
+        glow.startTransition(first, second);
+        QVERIFY(glow.active());
+        for (int i = 0; i < 60 && glow.active(); ++i)
+            glow.advance(0.016);
+        QVERIFY(!glow.active());
+        glow.setStripRect(second);
+        const auto landed = glow.time();
+        QTest::qWait(150);
+        QCOMPARE(glow.time(), landed);
+        glow.setShimmerPaused(false);
+        QTRY_VERIFY(glow.time() > landed);
     }
 
     void calendarWeeks() {
