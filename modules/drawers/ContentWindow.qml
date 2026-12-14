@@ -12,6 +12,7 @@ import qs.components.containers
 import qs.services
 import qs.modules.bar
 import qs.modules.focusglow
+import qs.modules.launcher as Launcher
 
 StyledWindow {
     id: root
@@ -97,7 +98,7 @@ StyledWindow {
         active: {
             const s = root.screenState;
             const conf = root.contentItem.Config;
-            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
+            if (panels.launcher.shouldBeActive || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
                 return true;
             if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
                 return true;
@@ -107,7 +108,9 @@ StyledWindow {
         }
         windows: [root]
         onCleared: {
-            root.screenState.launcher = false;
+            // Over a fullscreen window the launcher has a surface and a grab of its own
+            if (panels.launcher.available)
+                root.screenState.launcher = false;
             root.screenState.session = false;
             root.screenState.sidebar = false;
             root.screenState.dashboard = false;
@@ -284,6 +287,7 @@ StyledWindow {
             dashboard.transform: Matrix4x4 {
                 matrix: dashBg.deformMatrix
             }
+            launcher.available: !root.hasFullscreen
             launcher.transform: Matrix4x4 {
                 matrix: launcherBg.deformMatrix
             }
@@ -319,6 +323,13 @@ StyledWindow {
 
             fullscreen: root.hasFullscreen
         }
+    }
+
+    Launcher.FullscreenWindow {
+        screen: root.screen
+        screenState: root.screenState
+        panels: panels
+        fullscreen: root.hasFullscreen
     }
 
     ShellState.ComponentRef {
