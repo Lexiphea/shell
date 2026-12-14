@@ -3,6 +3,8 @@
 #include <qsggeometry.h>
 #include <qsgnode.h>
 
+#include <algorithm>
+
 #include "blobgroup.hpp"
 #include "blobmaterial.hpp"
 
@@ -56,9 +58,10 @@ QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData
 
     const auto pad = static_cast<float>(m_group->smoothing());
 
-    // Compute inner hole boundary in local coords
-    // Inset past the inner border edge by 2x smoothing to cover the blend zone
-    const float inset = pad * 2.0f;
+    // Past the smoothing distance the frame can't blend with or take a pixel
+    // from a panel. Allow for rounded corners and an antialiasing fringe,
+    // without growing the existing mesh for small pads or large radii.
+    const float inset = std::min(pad * 2.0f, pad + std::max(0.0f, m_cachedInvertedRadius) + 2.0f);
     const float holeLeft = static_cast<float>(m_borderLeft) + inset;
     const float holeTop = static_cast<float>(m_borderTop) + inset;
     const float holeRight = static_cast<float>(width() - m_borderRight) - inset;

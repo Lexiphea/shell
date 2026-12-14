@@ -17,14 +17,23 @@ Item {
 
     property bool hovered
     property bool allowSeparateSurface
+    property bool singleChange
     readonly property Brightness.Monitor monitor: Brightness.getMonitorForScreen(root.screen)
     readonly property bool shouldBeActive: screenState.osd && Config.osd.enabled && !(screenState.utilities && Config.utilities.enabled)
     property real offsetScale: shouldBeActive ? 0 : 1
     property real sidebarOffset: sidebarOrSessionVisible ? 12 : 0
 
     function show(): void {
+        // One step usually finishes animating as the drawer opens. Only pay for a
+        // second render context if another step arrives while the OSD is up.
+        singleChange = !screenState.osd;
         screenState.osd = true;
         timer.restart();
+    }
+
+    onShouldBeActiveChanged: {
+        if (!shouldBeActive)
+            singleChange = false;
     }
 
     visible: offsetScale < 1
@@ -83,7 +92,7 @@ Item {
         name: "osd"
         screen: root.screen
         visible: {
-            if (!root.allowSeparateSurface || root.hovered || root.sidebarOrSessionVisible)
+            if (root.singleChange || !root.allowSeparateSurface || root.hovered || root.sidebarOrSessionVisible)
                 return false;
             if (!root.shouldBeActive || root.offsetScale !== 0 || content.status !== Loader.Ready)
                 return false;

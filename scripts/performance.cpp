@@ -4,6 +4,7 @@
 #include <qpainter.h>
 #include <qprocess.h>
 #include <qquickwindow.h>
+#include <qsggeometry.h>
 #include <qsgtexture.h>
 #include <qsignalspy.h>
 #include <qtemporarydir.h>
@@ -11,6 +12,8 @@
 
 #include <memory>
 
+#include "Blobs/blobgroup.hpp"
+#include "Blobs/blobinvertedrect.hpp"
 #include "Components/calendargrid.hpp"
 #include "Components/focusglowparticles.hpp"
 #include "Config/fontbuilder.hpp"
@@ -75,6 +78,44 @@ private slots:
             QCOMPARE(monitor.starts, opens);
         }
         QCOMPARE(monitor.stops, opens);
+    }
+
+    void frameCoverage() {
+        struct Frame : blobs::BlobInvertedRect {
+            using BlobInvertedRect::updatePaintNode;
+            using BlobInvertedRect::updatePolish;
+        };
+
+        blobs::BlobGroup group;
+        group.setSmoothing(20);
+        Frame frame;
+        frame.setGroup(&group);
+        frame.setSize(QSizeF(800, 600));
+        frame.setBorderLeft(50);
+        frame.setBorderTop(30);
+        frame.setBorderRight(10);
+        frame.setBorderBottom(20);
+
+        std::unique_ptr<QSGNode> node;
+        const auto checkFrame = [&](int radius, float inset) {
+            frame.setRadius(radius);
+            frame.updatePolish();
+            node.reset(frame.updatePaintNode(node.release(), nullptr));
+            QVERIFY(node);
+            const auto* geometry = static_cast<QSGGeometryNode*>(node.get())->geometry();
+            QCOMPARE(geometry->vertexCount(), 8);
+            const auto* v = geometry->vertexDataAsTexturedPoint2D();
+            QCOMPARE(v[4].x, 50 + inset);
+            QCOMPARE(v[4].y, 30 + inset);
+            QCOMPARE(v[6].x, 790 - inset);
+            QCOMPARE(v[6].y, 580 - inset);
+        };
+
+        checkFrame(0, 22);
+        checkFrame(8, 30);
+        checkFrame(32, 40);
+        group.setSmoothing(1);
+        checkFrame(0, 2);
     }
 
     void focusGlowRest() {
