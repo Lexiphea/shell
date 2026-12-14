@@ -36,6 +36,11 @@ Item {
             singleChange = false;
     }
 
+    onVisibleChanged: {
+        if (!visible)
+            controls.presented = false;
+    }
+
     visible: offsetScale < 1
     anchors.rightMargin: (-implicitWidth - 5 - sidebarOffset) * offsetScale
     implicitWidth: content.implicitWidth
@@ -89,15 +94,18 @@ Item {
     StyledWindow {
         id: controls
 
-        name: "osd"
-        screen: root.screen
-        visible: {
+        readonly property bool requested: {
             if (root.singleChange || !root.allowSeparateSurface || root.hovered || root.sidebarOrSessionVisible)
                 return false;
             if (!root.shouldBeActive || root.offsetScale !== 0 || content.status !== Loader.Ready)
                 return false;
             return root.width > 0 && root.height > 0 && root.height <= root.screen.height;
         }
+        property bool presented
+
+        name: "osd"
+        screen: root.screen
+        visible: requested || (presented && root.visible && !ShellState.locked)
         implicitWidth: content.implicitWidth
         implicitHeight: content.implicitHeight
         anchors.top: true
@@ -107,12 +115,27 @@ Item {
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Top
         mask: Region {}
+
+        // Keep the outgoing surface painted until the drawer has drawn the controls.
+        Loader {
+            active: controls.presented && !controls.requested
+            sourceComponent: content.sourceComponent
+        }
+
+        // A new layer window is visible before Wayland configures its first frame.
+        Connections {
+            function onFrameSwapped(): void {
+                controls.presented = controls.requested;
+            }
+
+            target: controls.requested === controls.presented ? null : controls.requested ? controls.contentItem.Window.window : root.Window.window
+        }
     }
 
     Loader {
         id: content
 
-        parent: controls.backingWindowVisible ? controls.contentItem : root
+        parent: controls.requested && controls.presented ? controls.contentItem : root
         anchors.verticalCenter: parent.verticalCenter
         anchors.left: parent.left
 
