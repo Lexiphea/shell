@@ -128,7 +128,7 @@ Item {
                         addr: prevAddr,
                         from: fromRect,
                         to: FocusGlow.copyRect(target),
-                        ws: Hypr.extras.activeWindow?.workspace ?? ""
+                        ws: Hypr.extras.activeWindow.workspace ?? ""
                     };
                 } else {
                     particles.startTransition(fromRect, target, -1, Qt.point(0, 0), 0.36);

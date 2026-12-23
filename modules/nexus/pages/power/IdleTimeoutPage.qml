@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus.common
+import qs.modules.nexus.pages.power
 
 PageBase {
     id: root
@@ -49,7 +50,7 @@ PageBase {
             last: !root.custom
             label: Tr.tr("Action")
             menuItems: IdleActions.items
-            active: IdleActions.item(root.kind)
+            active: IdleActions.item(root.kind) // qmllint disable incompatible-type
             onSelected: item => {
                 root.kind = item.value;
                 if (root.custom)

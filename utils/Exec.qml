@@ -1,7 +1,7 @@
 pragma Singleton
 
 import Quickshell
-import Quickshell.Io // Registers the type behind execDetached's object form
+import Quickshell.Io // qmllint disable unused-imports
 import Caelestia.Services
 
 Singleton {
@@ -13,6 +13,7 @@ Singleton {
     // A service also gets the session's environment rather than the shell's service-only variables
     function app(command: list<string>, workingDirectory: var): void {
         const cmd = inSystemdUnit ? ["systemd-run", "--user", "--collect", "--quiet", "--same-dir", "--property=ExitType=cgroup", "--expand-environment=no", "--", ...command] : command;
+        // The object form's type is registered by Quickshell.Io
         Quickshell.execDetached(workingDirectory ? {
             command: cmd,
             workingDirectory

@@ -57,7 +57,7 @@ PageBase {
             asynchronous: true
 
             sourceComponent: EthernetSection {
-                nState: root.nState
+                nState: root.nState // qmllint disable incompatible-type
                 cappedWidth: root.cappedWidth
             }
         }

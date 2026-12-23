@@ -43,8 +43,8 @@ Singleton {
 
     function updateGlobal(): void {
         const w = Hypr.extras.activeWindow;
-        fullscreenMonitor = w?.fullscreen ? (w.monitor ?? -1) : -1;
-        if (!w?.address || w.mapped === false || w.fullscreen) {
+        fullscreenMonitor = w.fullscreen ? (w.monitor ?? -1) : -1;
+        if (!w.address || w.mapped === false || w.fullscreen) {
             prevGlobalAddress = "";
             prevGlobalRect = Qt.rect(0, 0, 0, 0);
             globalAddress = "";
