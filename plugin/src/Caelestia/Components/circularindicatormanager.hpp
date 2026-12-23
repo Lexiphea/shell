@@ -30,8 +30,8 @@ public:
     [[nodiscard]] qreal completeEndProgress() const;
     void setCompleteEndProgress(qreal progress);
 
-    [[nodiscard]] qreal duration() const;
-    [[nodiscard]] qreal completeEndDuration() const;
+    [[nodiscard]] static qreal duration();
+    [[nodiscard]] static qreal completeEndDuration();
 
 signals:
     void startFractionChanged();

@@ -46,14 +46,14 @@ public:
         // Wuffs also needs a scratch buffer roughly as large as the original pixels. Share the
         // pixel budget across background requests, leaving synchronous texture uploads free to run.
         if (m_stop.stop_possible()) {
-            constexpr int budget = 256 * 1024 * 1024;
-            static QSemaphore pixels(budget);
+            constexpr int k_budget = 256 * 1024 * 1024;
+            static QSemaphore s_pixels(k_budget);
             // An oversized image can still run alone.
-            const int bytes = static_cast<int>(std::min<std::uint64_t>(config.pixcfg.pixbuf_len(), budget));
-            pixels.acquire(bytes);
-            m_release = QSemaphoreReleaser(pixels, bytes);
+            const int bytes = static_cast<int>(std::min<std::uint64_t>(config.pixcfg.pixbuf_len(), k_budget));
+            s_pixels.acquire(bytes);
+            m_release = QSemaphoreReleaser(s_pixels, bytes);
             if (m_stop.stop_requested())
-                return AllocPixbufResult("Cancelled");
+                return { "Cancelled" };
         }
         return DecodeImageCallbacks::AllocPixbuf(config, uninitialized);
     }
@@ -184,11 +184,12 @@ QImage decodeJpeg(std::FILE* file, const std::function<QSize(QSize)>& targetFor,
     return scaledTo(image, target);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 DecodeResult decodeVideoFrame(const QString& path, QSize size, Qt::AspectRatioMode mode) {
     bool quick = path.endsWith(u".mp4"_s, Qt::CaseInsensitive) || path.endsWith(u".mov"_s, Qt::CaseInsensitive);
 #ifdef PREVIEW_DIR
     if (quick && !size.isEmpty() && path.startsWith(u'/')) {
-        static const QString helper = [] {
+        static const QString k_helper = [] {
             const QString dir = qEnvironmentVariable("CAELESTIA_LIB_DIR");
             const auto name = u"/caelestia-preview"_s;
             return !dir.isEmpty() && QFileInfo(dir + name).isExecutable() ? dir + name
@@ -196,7 +197,7 @@ DecodeResult decodeVideoFrame(const QString& path, QSize size, Qt::AspectRatioMo
         }();
         QProcess preview;
         preview.start(
-            helper, { path, QString::number(size.width()), QString::number(size.height()), QString::number(mode) });
+            k_helper, { path, QString::number(size.width()), QString::number(size.height()), QString::number(mode) });
         // When the helper rejects a clip, go straight to full stream detection.
         quick = false;
         if (preview.waitForFinished() && preview.exitStatus() == QProcess::NormalExit && preview.exitCode() == 0) {
@@ -208,8 +209,17 @@ DecodeResult decodeVideoFrame(const QString& path, QSize size, Qt::AspectRatioMo
 #endif
 
     // Decode just one frame. Scaling before the pipe avoids sending a full 24 MB 4K bitmap for a thumbnail.
-    QStringList args{ u"-nostdin"_s, u"-v"_s, u"error"_s, u"-thread_type"_s, u"slice"_s, u"-i"_s, path, u"-frames:v"_s,
-        u"1"_s };
+    QStringList args{
+        u"-nostdin"_s,
+        u"-v"_s,
+        u"error"_s,
+        u"-thread_type"_s,
+        u"slice"_s,
+        u"-i"_s,
+        path,
+        u"-frames:v"_s,
+        u"1"_s,
+    };
     if (!size.isEmpty()) {
         QString scale = u"scale=%1:%2:flags=area"_s.arg(size.width()).arg(size.height());
         if (mode == Qt::KeepAspectRatioByExpanding)
@@ -263,7 +273,7 @@ struct FileCloser {
 
 } // namespace
 
-DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mode, std::stop_token stop) {
+DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mode, const std::stop_token& stop) {
     if (util::isVideo(path))
         return decodeVideoFrame(path, size, mode);
 
@@ -280,7 +290,8 @@ DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mo
     char magic[8];
     const auto n = std::fread(magic, 1, sizeof(magic), file.get());
     const QByteArrayView header(magic, static_cast<qsizetype>(n));
-    std::rewind(file.get());
+    if (std::fseek(file.get(), 0, SEEK_SET) != 0)
+        return decodeWithQt(path, targetFor);
     QImage image;
     if (header.startsWith("\x89PNG\r\n\x1a\n"))
         image = decodePng(file.get(), targetFor, stop);

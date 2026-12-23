@@ -97,17 +97,17 @@ void BlobRect::updatePhysics() {
     // (the friction term uses the new velocity, solved in closed form) so the 1/(1 + c*dt)
     // factor stays in (0, 1) for any dt; an explicit -c*v*dt term would flip sign and inject
     // energy once c*dt > 1 (here dt > ~62ms), making the deformation diverge on slow frames.
-    constexpr float stiffness = 200.0f;
-    constexpr float damping = 16.0f;
-    const float invDamp = 1.0f / (1.0f + damping * dt);
+    constexpr float k_stiffness = 200.0f;
+    constexpr float k_damping = 16.0f;
+    const float invDamp = 1.0f / (1.0f + k_damping * dt);
 
-    m_dmVel00 = (m_dmVel00 - stiffness * (m_dm00 - target00) * dt) * invDamp;
+    m_dmVel00 = (m_dmVel00 - k_stiffness * (m_dm00 - target00) * dt) * invDamp;
     m_dm00 += m_dmVel00 * dt;
 
-    m_dmVel01 = (m_dmVel01 - stiffness * (m_dm01 - target01) * dt) * invDamp;
+    m_dmVel01 = (m_dmVel01 - k_stiffness * (m_dm01 - target01) * dt) * invDamp;
     m_dm01 += m_dmVel01 * dt;
 
-    m_dmVel11 = (m_dmVel11 - stiffness * (m_dm11 - target11) * dt) * invDamp;
+    m_dmVel11 = (m_dmVel11 - k_stiffness * (m_dm11 - target11) * dt) * invDamp;
     m_dm11 += m_dmVel11 * dt;
 
     m_deformMatrix = QMatrix4x4(m_dm00, m_dm01, 0, 0, m_dm01, m_dm11, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);

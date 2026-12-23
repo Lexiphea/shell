@@ -27,8 +27,8 @@ constexpr int k_trimDelayMs = 10000;
 using Mallctl = int (*)(const char*, void*, size_t*, void*, size_t);
 
 Mallctl mallctlFn() {
-    static const auto s_fn = reinterpret_cast<Mallctl>(dlsym(RTLD_DEFAULT, "mallctl"));
-    return s_fn;
+    static const auto k_fn = reinterpret_cast<Mallctl>(dlsym(RTLD_DEFAULT, "mallctl"));
+    return k_fn;
 }
 
 // jemalloc keeps freed pages for 10s and only returns them when something allocates again, so the memory a closed
@@ -119,6 +119,7 @@ void CUtils::saveItem(QQuickItem* target, const QUrl& path, const QJSValue& onSa
     this->saveItem(target, path, QRect(), onSaved, onFailed);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void CUtils::saveItem(
     QQuickItem* target, const QUrl& path, const QRect& rect, const QJSValue& onSaved, const QJSValue& onFailed) {
     if (!target) {

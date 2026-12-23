@@ -42,7 +42,7 @@ void CalendarGrid::geometryChange(const QRectF& newGeometry, const QRectF& oldGe
         update();
 }
 
-QSGNode* CalendarGrid::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) {
+QSGNode* CalendarGrid::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* /*data*/) {
     delete oldNode;
     if (!m_month.isValid() || width() <= 0 || m_cellHeight <= 0)
         return nullptr;
@@ -52,6 +52,7 @@ QSGNode* CalendarGrid::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) {
     const auto first = firstDay();
     const int today = todayIndex();
     for (int i = 0; i < 42; ++i) {
+        const int row = i / 7;
         const auto day = first.addDays(i);
         QTextLayout text(m_locale.toString(day.day()), m_font);
         text.beginLayout();
@@ -62,7 +63,7 @@ QSGNode* CalendarGrid::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) {
             color.setAlphaF(color.alphaF() * 0.4f);
         // Match the pixel-aligned anchors of a centered Qt Quick Text.
         const auto x = (i % 7) * (cellWidth + m_spacing) + qRound(cellWidth / 2) - qRound(line.naturalTextWidth() / 2);
-        const auto y = (i / 7) * (m_cellHeight + m_spacing) + qRound(m_cellHeight / 2) - qRound(line.height() / 2);
+        const auto y = row * (m_cellHeight + m_spacing) + qRound(m_cellHeight / 2) - qRound(line.height() / 2);
         // Center the advance inside the ink width, including overhanging digits.
         const auto bearing = (line.naturalTextWidth() - line.horizontalAdvance()) / 2;
         auto* label = window()->createTextNode();

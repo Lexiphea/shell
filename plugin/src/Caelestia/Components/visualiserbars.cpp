@@ -33,7 +33,11 @@ const QSGGeometry::AttributeSet& visualiserAttributes() {
         QSGGeometry::Attribute::create(1, 2, QSGGeometry::FloatType, false),
         QSGGeometry::Attribute::create(2, 2, QSGGeometry::FloatType, false),
     };
-    static const QSGGeometry::AttributeSet k_set = { 3, sizeof(VisualiserVertex), k_attrs };
+    static const QSGGeometry::AttributeSet k_set = {
+        .count = 3,
+        .stride = sizeof(VisualiserVertex),
+        .attributes = k_attrs,
+    };
     return k_set;
 }
 
@@ -66,8 +70,8 @@ public:
     [[nodiscard]] QSGMaterialShader* createShader(QSGRendererInterface::RenderMode mode) const override;
 
     int compare(const QSGMaterial* other) const override {
-        // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
         const auto c =
+            // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
             std::memcmp(&uniforms, &static_cast<const VisualiserMaterial*>(other)->uniforms, sizeof(uniforms));
         return (c > 0) - (c < 0);
     }
@@ -97,6 +101,7 @@ public:
             changed = true;
         }
         const auto& u = static_cast<VisualiserMaterial*>(newMaterial)->uniforms;
+        // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
         if (!oldMaterial || std::memcmp(buf->constData() + 68, &u, sizeof(VisualiserUniforms)) != 0) {
             std::memcpy(buf->data() + 68, &u, sizeof(VisualiserUniforms));
             changed = true;
@@ -238,7 +243,12 @@ QSGNode* VisualiserBars::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* 
             const auto base = static_cast<quint16>(barIdx * 4);
             verts[base + 0] = { .x = x0, .y = y0, .localX = -aaPad, .localY = -aaPad, .barHeight = bh, .radius = r };
             verts[base + 1] = {
-                .x = x1, .y = y0, .localX = bw + aaPad, .localY = -aaPad, .barHeight = bh, .radius = r
+                .x = x1,
+                .y = y0,
+                .localX = bw + aaPad,
+                .localY = -aaPad,
+                .barHeight = bh,
+                .radius = r,
             };
             verts[base + 2] = { .x = x0, .y = y1, .localX = -aaPad, .localY = bh, .barHeight = bh, .radius = r };
             verts[base + 3] = { .x = x1, .y = y1, .localX = bw + aaPad, .localY = bh, .barHeight = bh, .radius = r };

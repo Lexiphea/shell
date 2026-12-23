@@ -8,9 +8,11 @@ extern "C" {
 #include <libswscale/swscale.h>
 }
 
+namespace {
+
 // Common MP4 wallpapers start with an independently decodable H.264 frame. Leave stream selection,
 // rotation, edit lists and other codecs to the normal ffmpeg pipeline.
-static bool firstVideoFrame(const QString& path, QSize size, Qt::AspectRatioMode mode, QImage& image) {
+bool firstVideoFrame(const QString& path, QSize size, Qt::AspectRatioMode mode, QImage& image) {
     AVFormatContext* input = nullptr;
     if (avformat_open_input(&input, QFile::encodeName(path).constData(), av_find_input_format("mov"), nullptr) < 0)
         return false;
@@ -22,6 +24,7 @@ static bool firstVideoFrame(const QString& path, QSize size, Qt::AspectRatioMode
         return false;
     const auto* params = input->streams[0]->codecpar;
     if (params->codec_id != AV_CODEC_ID_H264 || params->nb_coded_side_data ||
+        // NOLINTNEXTLINE(bugprone-signed-bitwise): FFmpeg declares its flags as int
         (input->streams[0]->disposition & AV_DISPOSITION_ATTACHED_PIC))
         return false;
     for (unsigned i = 1; i < input->nb_streams; ++i) {
@@ -47,6 +50,7 @@ static bool firstVideoFrame(const QString& path, QSize size, Qt::AspectRatioMode
 
     // Drain immediately. Otherwise the decoder buffers several extra 4K frames for reordering.
     if (av_read_frame(input, packet) < 0 || packet->stream_index != 0 || packet->pts != 0 ||
+        // NOLINTNEXTLINE(bugprone-signed-bitwise): FFmpeg declares its flags as int
         !(packet->flags & AV_PKT_FLAG_KEY) || (packet->flags & AV_PKT_FLAG_DISCARD) ||
         avcodec_parameters_to_context(ctx, params) < 0 || avcodec_open2(ctx, codec, nullptr) < 0 ||
         avcodec_send_packet(ctx, packet) < 0 || avcodec_send_packet(ctx, nullptr) < 0 ||
@@ -74,6 +78,9 @@ static bool firstVideoFrame(const QString& path, QSize size, Qt::AspectRatioMode
     return !image.isNull();
 }
 
+} // namespace
+
+// NOLINTNEXTLINE(misc-const-correctness): standard signature
 int main(int argc, char** argv) {
     if (argc != 5)
         return 1;

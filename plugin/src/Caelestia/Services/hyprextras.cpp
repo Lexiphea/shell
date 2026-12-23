@@ -12,6 +12,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include "hyprdevices.hpp"
@@ -37,7 +38,7 @@ struct ParsedWindow {
     [[nodiscard]] bool isValid() const { return hasAt && hasSize && !address.isEmpty(); }
 };
 
-enum class ObjectScanResult {
+enum class ObjectScanResult : std::uint8_t {
     Matched,
     Skipped,
     Error,
@@ -229,6 +230,7 @@ struct JsonWindowScanner {
         }
     }
 
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity)
     ObjectScanResult parseWindowObject(ParsedWindow& out, QByteArrayView filterAddr = {}) {
         out = ParsedWindow{};
         if (!consumeChar('{'))
@@ -390,8 +392,8 @@ HyprExtras::HyprExtras(QObject* parent)
     m_activeWindowSocket = new QLocalSocket(this);
     m_activeWindowBuf.reserve(1024);
     QObject::connect(m_activeWindowSocket, &QLocalSocket::connected, this, [this] {
-        static constexpr char kReq[] = "j/activewindow";
-        m_activeWindowSocket->write(kReq, sizeof(kReq) - 1);
+        static constexpr char k_req[] = "j/activewindow";
+        m_activeWindowSocket->write(k_req, sizeof(k_req) - 1);
         m_activeWindowSocket->flush();
     });
     QObject::connect(m_activeWindowSocket, &QLocalSocket::readyRead, this, [this] {
@@ -417,8 +419,8 @@ HyprExtras::HyprExtras(QObject* parent)
     m_clientQuerySocket = new QLocalSocket(this);
     m_clientQueryBuf.reserve(16384);
     QObject::connect(m_clientQuerySocket, &QLocalSocket::connected, this, [this] {
-        static constexpr char kReq[] = "j/clients";
-        m_clientQuerySocket->write(kReq, sizeof(kReq) - 1);
+        static constexpr char k_req[] = "j/clients";
+        m_clientQuerySocket->write(k_req, sizeof(k_req) - 1);
         m_clientQuerySocket->flush();
     });
     QObject::connect(m_clientQuerySocket, &QLocalSocket::readyRead, this, [this] {
@@ -680,7 +682,7 @@ void HyprExtras::readEvent() {
 }
 
 void HyprExtras::handleEvent(QByteArrayView event, bool& needActiveWindowRefresh) {
-    static constexpr std::array<QByteArrayView, 9> kActiveWindowEvents = {
+    static constexpr std::array<QByteArrayView, 9> k_activeWindowEvents = {
         "activewindowv2",
         "openwindow",
         "closewindow",
@@ -695,7 +697,8 @@ void HyprExtras::handleEvent(QByteArrayView event, bool& needActiveWindowRefresh
         refreshOptions();
     } else if (event == "activelayout") {
         refreshDevices();
-    } else if (!needActiveWindowRefresh && std::ranges::find(kActiveWindowEvents, event) != kActiveWindowEvents.end()) {
+    } else if (!needActiveWindowRefresh &&
+               std::ranges::find(k_activeWindowEvents, event) != k_activeWindowEvents.end()) {
         needActiveWindowRefresh = true;
     }
 }
@@ -719,8 +722,10 @@ HyprExtras::SocketPtr HyprExtras::makeRequest(
 
     QObject::connect(socket.data(), &QLocalSocket::connected, this, [this, socket, request, callback] {
         QObject::connect(socket.data(), &QLocalSocket::readyRead, this, [this, socket, callback] {
-            auto sock = socket;
-            auto cb = callback;
+            // Disconnecting can destroy this lambda and its captures, so hold a copy
+            // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
+            const auto sock = socket;
+            const auto cb = callback;
             auto response = sock->readAll();
             sock->disconnect(this);
             sock->close();
@@ -733,8 +738,10 @@ HyprExtras::SocketPtr HyprExtras::makeRequest(
 
     QObject::connect(socket.data(), &QLocalSocket::errorOccurred, this,
         [this, socket, request, callback](QLocalSocket::LocalSocketError err) {
-            auto sock = socket;
-            auto cb = callback;
+            // Disconnecting can destroy this lambda and its captures, so hold a copy
+            // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
+            const auto sock = socket;
+            const auto cb = callback;
             qCWarning(lcHypr) << "makeRequest: error making request:" << err << "| request:" << request;
             sock->disconnect(this);
             sock->close();

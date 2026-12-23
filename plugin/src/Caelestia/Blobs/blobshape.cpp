@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 #include "blobgroup.hpp"
 #include "blobinvertedrect.hpp"
@@ -360,7 +361,8 @@ void BlobShape::precomputeBorderData(float smoothFactor) {
     const float minThick =
         std::min({ innerTop - outerTop, outerBot - innerBot, innerLeft - outerLeft, outerRight - innerRight });
     m_cachedKFrame = std::clamp(std::min(smoothFactor, minThick - 1.0f), 1.0f, smoothFactor);
-    const float preOff = smoothFactor * (2.0f - std::sqrt(2.0f)) * 0.5f;
+    constexpr float k_sqrt2 = std::numbers::sqrt2_v<float>;
+    const float preOff = smoothFactor * (2.0f - k_sqrt2) * 0.5f;
 
     for (auto& r : m_cachedRects) {
         const float distY0 = (r.cy + r.screenHalfY) - innerTop;
@@ -526,7 +528,9 @@ void BlobShape::updateMaterial(QSGGeometryNode* node) const {
     material->m_myIndex = m_cachedMyIndex;
     material->m_color = m_group->color();
     material->m_replaceUnderneath = m_group->replaceUnderneath();
-    material->m_hasInverted = m_cachedHasInverted ? (m_cachedHasAnySink ? 2 : 1) : 0;
+    material->m_hasInverted = 0;
+    if (m_cachedHasInverted)
+        material->m_hasInverted = m_cachedHasAnySink ? 2 : 1;
     material->m_invertedRadius = m_cachedInvertedRadius;
     material->m_kFrame = m_cachedKFrame;
     memcpy(material->m_invertedOuter, m_cachedInvertedOuter, sizeof(m_cachedInvertedOuter));

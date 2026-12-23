@@ -130,7 +130,7 @@ private:
 
     static_assert(sizeof(FlightVertex) == 52);
 
-    enum FadeMode : uint32_t {
+    enum FadeMode : std::uint8_t {
         FadeNone = 0,
         FadeIn = 1,
         FadeOut = 2,
@@ -182,7 +182,7 @@ private:
         float edgeCenter;
     };
 
-    void sampleRingCells(const QRectF& rect, double time, std::vector<SampledDot>& out) const;
+    void sampleRingCells(const QRectF& rect, double time, std::vector<SampledDot>& dots) const;
     void buildRingPointCells(float viewW, float viewH, std::vector<RingPointVertex>& out) const;
     void prepareRingPointCells();
     void buildFlightVertices();

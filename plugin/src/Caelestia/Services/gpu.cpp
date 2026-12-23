@@ -400,9 +400,15 @@ void Gpu::startNvidiaStream() {
         }
     });
 
-    proc->start(
-        u"nvidia-smi"_s, { u"-i"_s, u"0"_s, u"--query-gpu=utilization.gpu,temperature.gpu"_s,
-                             u"--format=csv,noheader,nounits"_s, u"-lms"_s, QString::number(qMax(interval, 100)) });
+    const QStringList args{
+        u"-i"_s,
+        u"0"_s,
+        u"--query-gpu=utilization.gpu,temperature.gpu"_s,
+        u"--format=csv,noheader,nounits"_s,
+        u"-lms"_s,
+        QString::number(qMax(interval, 100)),
+    };
+    proc->start(u"nvidia-smi"_s, args);
 }
 
 void Gpu::stopNvidiaStream() {

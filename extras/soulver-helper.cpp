@@ -11,6 +11,7 @@
 #include <iostream>
 #include <string>
 
+// NOLINTNEXTLINE(misc-const-correctness): standard signature
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::cerr << "usage: caelestia-soulver <resources dir>\n";
@@ -41,7 +42,7 @@ int main(int argc, char** argv) {
         for (char& c : json)
             if (c == '\n' || c == '\r')
                 c = ' ';
-        std::cout << json << std::endl;
+        std::cout << json << '\n' << std::flush; // The shell waits for each reply
     }
     return 0;
 }

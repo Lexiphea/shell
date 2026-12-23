@@ -186,6 +186,7 @@ void ImageAnalyser::update() {
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void ImageAnalyser::analyse(
     QPromise<AnalyseResult>& promise, const QImage& image, int rescaleSize, const QString& cachePath) {
     if (image.isNull()) {

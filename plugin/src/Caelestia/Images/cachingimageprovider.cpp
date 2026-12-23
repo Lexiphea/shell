@@ -70,6 +70,7 @@ public:
                 m_uploaded = true;
                 QTimer::singleShot(16, this, [this] {
                     const QMutexLocker guard(&m_mutex);
+                    // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage) m_image is a value member, not a pointer
                     m_image = {};
                 });
             }
@@ -154,6 +155,7 @@ QString CachingImageResponse::errorString() const {
     return m_result.error;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode, const std::stop_token& stop) {
     DecodeResult result;
     QString path = QString::fromUtf8(id.toUtf8().percentDecoded());

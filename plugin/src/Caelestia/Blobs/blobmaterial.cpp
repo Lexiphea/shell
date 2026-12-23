@@ -68,7 +68,7 @@ bool BlobMaterialShader::updateUniformData(RenderState& state, QSGMaterial* newM
     }
 
     const int count = qMin(mat->m_rectCount, k_maxRects);
-    const auto payloadSize = static_cast<size_t>(92 + count * 80);
+    const auto payloadSize = 92 + static_cast<size_t>(count) * 80;
     std::array<char, 1440 - 68> payload{};
 
     // Padded rect (offset 0 in payload -> 68 in buf)

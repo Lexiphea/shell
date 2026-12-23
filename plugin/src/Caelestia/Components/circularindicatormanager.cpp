@@ -53,11 +53,11 @@ void CircularIndicatorManager::setProgress(qreal progress) {
     update(progress);
 }
 
-qreal CircularIndicatorManager::duration() const {
+qreal CircularIndicatorManager::duration() {
     return k_totalDurationInMs;
 }
 
-qreal CircularIndicatorManager::completeEndDuration() const {
+qreal CircularIndicatorManager::completeEndDuration() {
     return k_durationToCompleteEndInMs;
 }
 

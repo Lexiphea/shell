@@ -14,11 +14,11 @@ inline QString cacheGrab(const QImage& image, const QString& directory) {
 
     const auto pixels = QByteArrayView(reinterpret_cast<const char*>(image.constBits()), image.sizeInBytes());
     const auto hash = QCryptographicHash::hash(pixels, QCryptographicHash::Sha256).toHex();
-    const QString path = directory + QStringLiteral("%1x%2-%3-%4.png")
-                                         .arg(image.width())
-                                         .arg(image.height())
-                                         .arg(image.format())
-                                         .arg(QString::fromLatin1(hash));
+    QString path = directory + QStringLiteral("%1x%2-%3-%4.png")
+                                   .arg(image.width())
+                                   .arg(image.height())
+                                   .arg(image.format())
+                                   .arg(QString::fromLatin1(hash));
     if (QFile::exists(path))
         return path;
 

@@ -31,7 +31,7 @@ template <typename T> bool resolve(void* lib, T& fn, const char* name) {
 } // namespace
 
 const Aubio* aubio() {
-    static const std::optional<Aubio> s_lib = []() -> std::optional<Aubio> {
+    static const std::optional<Aubio> k_lib = [] -> std::optional<Aubio> {
         void* lib = openLib(CAELESTIA_AUBIO_SONAME, CAELESTIA_AUBIO_PATH);
         Aubio a{};
         if (lib && resolve(lib, a.newTempo, "new_aubio_tempo") && resolve(lib, a.delTempo, "del_aubio_tempo") &&
@@ -40,11 +40,11 @@ const Aubio* aubio() {
             return a;
         return std::nullopt;
     }();
-    return s_lib ? &*s_lib : nullptr;
+    return k_lib ? &*k_lib : nullptr;
 }
 
 const Cava* cava() {
-    static const std::optional<Cava> s_lib = []() -> std::optional<Cava> {
+    static const std::optional<Cava> k_lib = [] -> std::optional<Cava> {
         void* lib = openLib(CAELESTIA_CAVA_SONAME, CAELESTIA_CAVA_PATH);
         Cava c{};
         // dlsym on cava's handle also searches its dependencies, which include FFTW
@@ -55,7 +55,7 @@ const Cava* cava() {
             return c;
         return std::nullopt;
     }();
-    return s_lib ? &*s_lib : nullptr;
+    return k_lib ? &*k_lib : nullptr;
 }
 
 } // namespace caelestia::shell::services::audiolibs

@@ -39,7 +39,11 @@ const QSGGeometry::AttributeSet& strokeAttributes() {
         QSGGeometry::Attribute::create(2, 2, QSGGeometry::FloatType, false),
         QSGGeometry::Attribute::create(3, 4, QSGGeometry::FloatType, false),
     };
-    static const QSGGeometry::AttributeSet k_set = { 4, sizeof(SparklineStrokeVertex), k_attrs };
+    static const QSGGeometry::AttributeSet k_set = {
+        .count = 4,
+        .stride = sizeof(SparklineStrokeVertex),
+        .attributes = k_attrs,
+    };
     return k_set;
 }
 
@@ -60,8 +64,8 @@ public:
     [[nodiscard]] QSGMaterialShader* createShader(QSGRendererInterface::RenderMode mode) const override;
 
     int compare(const QSGMaterial* other) const override {
-        // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
         const auto c =
+            // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
             std::memcmp(&uniforms, &static_cast<const SparklineStrokeMaterial*>(other)->uniforms, sizeof(uniforms));
         return (c > 0) - (c < 0);
     }
@@ -91,6 +95,7 @@ public:
             changed = true;
         }
         const auto& u = static_cast<SparklineStrokeMaterial*>(newMaterial)->uniforms;
+        // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
         if (!oldMaterial || std::memcmp(buf->constData() + 68, &u, sizeof(SparklineUniforms)) != 0) {
             std::memcpy(buf->data() + 68, &u, sizeof(SparklineUniforms));
             changed = true;
