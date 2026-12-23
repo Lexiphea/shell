@@ -21,7 +21,12 @@ public slots:
     void stop();
 
 protected:
+    virtual void onStart() {}
+
     virtual void process() = 0;
+
+    // Polls slower while there's nothing to process
+    void setIdle(bool idle);
 
 private:
     QTimer* m_timer = nullptr;
@@ -38,10 +43,12 @@ protected:
     AudioProcessor* m_processor;
 
     void init();
+    [[nodiscard]] bool isThreadRunning() const;
 
 private:
     QThread* m_thread;
 
+    void ensureThread();
     void start() override;
     void stop() override;
 };

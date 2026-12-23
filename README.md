@@ -72,8 +72,8 @@ PartOf=graphical-session.target
 [Service]
 Environment=QML2_IMPORT_PATH=%h/caelestia-shell/build/qml:
 Environment=CAELESTIA_LIB_DIR=%h/caelestia-shell/build/lib
-# Fewer jemalloc arenas, so memory freed on one thread can be reused by the others (~190 MB less heap)
-Environment=MALLOC_CONF=narenas:4
+# Cache up to 32 objects per size class through 512 bytes per thread.
+Environment=MALLOC_CONF=narenas:1,tcache_max:512,tcache_ncached_max:8-512:32
 Type=simple
 ExecStartPre=-/usr/bin/qs -c caelestia kill
 ExecStart=/usr/bin/caelestia shell
@@ -116,7 +116,8 @@ with `=`, e.g. `=pi`.
 
 ## Configuring
 
-Options go in `~/.config/caelestia/shell.json`, which you create yourself. Only add the options you want to
+Most options can be changed from the settings app (`caelestia shell nexus open`), which saves them to
+`~/.local/state/caelestia/shell.json`. You can also edit that file by hand. Only add the options you want to
 change; anything omitted uses its default. Every option and its default is defined in
 [`plugin/src/Caelestia/Config`](plugin/src/Caelestia/Config).
 

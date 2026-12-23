@@ -5,6 +5,7 @@
 #include <qqmlintegration.h>
 #include <qqmllist.h>
 #include <qregularexpression.h>
+#include <qsqldatabase.h>
 #include <qtimer.h>
 
 #include <string>
@@ -129,7 +130,9 @@ private:
     static QString regexifyString(const QString& original);
     bool sortApps();
     bool isFavourite(const AppEntry* app) const;
+    [[nodiscard]] QSqlDatabase database() const;
     std::pair<quint32, qint64> getUsage(const QString& id) const;
+    [[nodiscard]] QHash<QString, std::pair<quint32, qint64>> loadAllUsage() const;
     void updateAppUsage();
     void updateApps();
 };

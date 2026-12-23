@@ -3,13 +3,13 @@
 #include <qcolor.h>
 #include <qobject.h>
 #include <qqmlintegration.h>
-#include <qquickpainteditem.h>
+#include <qquickitem.h>
 
 #include "core/circularbuffer.hpp"
 
 namespace caelestia::shell::components {
 
-class SparklineItem : public QQuickPaintedItem {
+class SparklineItem : public QQuickItem {
     Q_OBJECT
     QML_ELEMENT
 
@@ -26,8 +26,6 @@ class SparklineItem : public QQuickPaintedItem {
 
 public:
     explicit SparklineItem(QQuickItem* parent = nullptr);
-
-    void paint(QPainter* painter) override;
 
     [[nodiscard]] CircularBuffer* line1() const;
     void setLine1(CircularBuffer* buffer);
@@ -71,8 +69,11 @@ signals:
     void historyLengthChanged();
     void lineWidthChanged();
 
+protected:
+    void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
+    QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
+
 private:
-    void drawLine(QPainter* painter, CircularBuffer* buffer, const QColor& color, qreal fillAlpha);
     void connectBuffer(CircularBuffer* buffer);
 
     CircularBuffer* m_line1 = nullptr;

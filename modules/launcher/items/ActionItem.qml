@@ -10,7 +10,16 @@ Item {
     required property var list
 
     function activate(): void {
-        modelData?.onClicked(list);
+        if (!modelData?.command.length)
+            return;
+
+        if (modelData.autocomplete !== undefined) {
+            list.search.text = `${modelData.autocomplete} `;
+            return;
+        }
+
+        list.screenState.launcher = false;
+        modelData.run();
     }
 
     implicitHeight: Tokens.sizes.launcher.itemHeight

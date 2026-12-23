@@ -17,7 +17,7 @@ StyledRect {
     implicitHeight: Tokens.sizes.dashboard.perfNetworkCardHeight
 
     ServiceRef {
-        service: NetworkUsage
+        service: root.visible ? NetworkUsage : null
     }
 
     ColumnLayout {
@@ -72,6 +72,7 @@ StyledRect {
                         slideAnim.restart();
                     }
 
+                    enabled: root.visible
                     target: NetworkUsage.downloadBuffer
                 }
 

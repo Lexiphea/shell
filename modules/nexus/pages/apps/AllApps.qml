@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Widgets
+import Caelestia
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
@@ -36,7 +37,7 @@ PageBase {
 
             useCustomViewport: true
             viewport: {
-                tWatcher.transform;
+                CUtils.dependency(tWatcher.transform);
                 return Qt.rect(0, root.flickable.contentY - mapToItem(root.flickable.contentItem, 0, 0).y, width, root.flickable.height);
             }
 
@@ -56,10 +57,9 @@ PageBase {
                     implicitHeight: appRow.implicitHeight + appRow.anchors.margins * 2
 
                     StateLayer {
-                        onClicked: {
-                            root.nState.selectedApp = appItem.modelData;
-                            root.nState.openSubPage(2);
-                        }
+                        onClicked: root.nState.openSubPage("app", {
+                            app: appItem.modelData
+                        })
                     }
 
                     RowLayout {

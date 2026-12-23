@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <mutex>
+#include <vector>
 
 namespace {
 
@@ -20,29 +21,29 @@ namespace caelestia::shell::services::sensorslib {
 
 namespace {
 
+struct TempHandle {
+    const sensors_chip_name* chip;
+    int subfeatureNumber;
+};
+
+struct CachedHandles {
+    std::vector<TempHandle> cpuPrimary;
+    std::vector<TempHandle> cpuFallback;
+    std::vector<TempHandle> gpuPrimary;
+    std::vector<TempHandle> gpuFallback;
+};
+
+CachedHandles& cachedHandles() {
+    static CachedHandles s_handles;
+    return s_handles;
+}
+
 std::atomic<bool> g_initOk{ false };
 std::once_flag g_initFlag;
 
-void doInit() {
-    if (sensors_init(nullptr) != 0) {
-        qCWarning(lcSensorsLib, "sensors_init failed");
-        g_initOk.store(false, std::memory_order_release);
-        return;
-    }
-    g_initOk.store(true, std::memory_order_release);
-    std::atexit([] {
-        if (g_initOk.load(std::memory_order_acquire)) {
-            sensors_cleanup();
-        }
-    });
-}
-
-[[nodiscard]] std::optional<double> readTempInput(const sensors_chip_name* chip, const sensors_feature* feat) {
-    const auto* sf = sensors_get_subfeature(chip, feat, SENSORS_SUBFEATURE_TEMP_INPUT);
-    if (!sf)
-        return std::nullopt;
+[[nodiscard]] std::optional<double> readTempHandle(const TempHandle& handle) {
     double value = 0.0;
-    if (sensors_get_value(chip, sf->number, &value) != 0)
+    if (sensors_get_value(handle.chip, handle.subfeatureNumber, &value) != 0)
         return std::nullopt;
     return value;
 }
@@ -54,27 +55,6 @@ void doInit() {
     QByteArray out(raw);
     std::free(raw);
     return out;
-}
-
-// Walks every labelled temperature feature, optionally restricted to one bus type
-template <typename F> void forEachTempFeature(short busType, F&& fn) {
-    int chipNr = 0;
-    while (const auto* chip = sensors_get_detected_chips(nullptr, &chipNr)) {
-        if (busType != SENSORS_BUS_TYPE_ANY && chip->bus.type != busType)
-            continue;
-
-        int featNr = 0;
-        while (const auto* feat = sensors_get_features(chip, &featNr)) {
-            if (feat->type != SENSORS_FEATURE_TEMP)
-                continue;
-
-            const auto label = featureLabel(chip, feat);
-            if (label.isEmpty())
-                continue;
-
-            fn(chip, feat, label);
-        }
-    }
 }
 
 enum class GpuTempKind : std::uint8_t {
@@ -96,23 +76,72 @@ GpuTempKind classifyGpuTempLabel(const QByteArray& label) {
     return GpuTempKind::None;
 }
 
-struct TempAccum {
-    double sum = 0.0;
-    int count = 0;
+void cacheHandles() {
+    auto& handles = cachedHandles();
+    int chipNr = 0;
+    while (const auto* chip = sensors_get_detected_chips(nullptr, &chipNr)) {
+        const bool isPci = chip->bus.type == SENSORS_BUS_TYPE_PCI;
+        int featNr = 0;
+        while (const auto* feat = sensors_get_features(chip, &featNr)) {
+            if (feat->type != SENSORS_FEATURE_TEMP)
+                continue;
 
-    void add(double value);
-    [[nodiscard]] std::optional<double> average() const;
-};
+            const auto* sf = sensors_get_subfeature(chip, feat, SENSORS_SUBFEATURE_TEMP_INPUT);
+            if (!sf)
+                continue;
 
-void TempAccum::add(double value) {
-    sum += value;
-    ++count;
+            const auto label = featureLabel(chip, feat);
+            if (label.isEmpty())
+                continue;
+
+            const TempHandle handle{ .chip = chip, .subfeatureNumber = sf->number };
+
+            if (label.startsWith(QByteArrayView("Package id ")) || label == QByteArrayView("Tdie"))
+                handles.cpuPrimary.push_back(handle);
+            else if (label == QByteArrayView("Tctl"))
+                handles.cpuFallback.push_back(handle);
+
+            if (isPci) {
+                const auto kind = classifyGpuTempLabel(label);
+                if (kind == GpuTempKind::Primary)
+                    handles.gpuPrimary.push_back(handle);
+                else if (kind == GpuTempKind::Fallback)
+                    handles.gpuFallback.push_back(handle);
+            }
+        }
+    }
 }
 
-std::optional<double> TempAccum::average() const {
-    if (count == 0)
-        return std::nullopt;
-    return sum / count;
+void doInit() {
+    if (sensors_init(nullptr) != 0) {
+        qCWarning(lcSensorsLib, "sensors_init failed");
+        g_initOk.store(false, std::memory_order_release);
+        return;
+    }
+    cacheHandles();
+    g_initOk.store(true, std::memory_order_release);
+    std::atexit([] {
+        if (g_initOk.exchange(false, std::memory_order_acq_rel)) {
+            auto& handles = cachedHandles();
+            handles.cpuPrimary.clear();
+            handles.cpuFallback.clear();
+            handles.gpuPrimary.clear();
+            handles.gpuFallback.clear();
+            sensors_cleanup();
+        }
+    });
+}
+
+[[nodiscard]] std::optional<double> readAverage(const std::vector<TempHandle>& handles) {
+    double sum = 0.0;
+    int count = 0;
+    for (const auto& handle : handles) {
+        if (const auto v = readTempHandle(handle)) {
+            sum += *v;
+            ++count;
+        }
+    }
+    return count > 0 ? std::optional<double>(sum / count) : std::nullopt;
 }
 
 void ensureInit() {
@@ -126,21 +155,20 @@ std::optional<double> cpuPackageTemp() {
     if (!g_initOk.load(std::memory_order_acquire))
         return std::nullopt;
 
-    std::optional<double> primary;  // Package id N / Tdie
-    std::optional<double> fallback; // Tctl
+    const auto& handles = cachedHandles();
+    std::optional<double> result;
+    for (const auto& handle : handles.cpuPrimary) {
+        if (const auto v = readTempHandle(handle))
+            result = v;
+    }
+    if (result.has_value())
+        return result;
 
-    forEachTempFeature(
-        SENSORS_BUS_TYPE_ANY, [&](const sensors_chip_name* chip, const sensors_feature* feat, const QByteArray& label) {
-            if (label.startsWith(QByteArrayView("Package id ")) || label == QByteArrayView("Tdie")) {
-                if (const auto v = readTempInput(chip, feat))
-                    primary = v;
-            } else if (label == QByteArrayView("Tctl")) {
-                if (const auto v = readTempInput(chip, feat))
-                    fallback = v;
-            }
-        });
-
-    return primary.has_value() ? primary : fallback;
+    for (const auto& handle : handles.cpuFallback) {
+        if (const auto v = readTempHandle(handle))
+            result = v;
+    }
+    return result;
 }
 
 std::optional<double> gpuPciAverageTemp() {
@@ -148,28 +176,10 @@ std::optional<double> gpuPciAverageTemp() {
     if (!g_initOk.load(std::memory_order_acquire))
         return std::nullopt;
 
-    TempAccum primary;
-    TempAccum fallback;
-
-    forEachTempFeature(
-        SENSORS_BUS_TYPE_PCI, [&](const sensors_chip_name* chip, const sensors_feature* feat, const QByteArray& label) {
-            const auto kind = classifyGpuTempLabel(label);
-            if (kind == GpuTempKind::None)
-                return;
-
-            const auto v = readTempInput(chip, feat);
-            if (!v)
-                return;
-
-            if (kind == GpuTempKind::Primary)
-                primary.add(*v);
-            else
-                fallback.add(*v);
-        });
-
-    if (const auto avg = primary.average())
+    const auto& handles = cachedHandles();
+    if (const auto avg = readAverage(handles.gpuPrimary))
         return avg;
-    return fallback.average();
+    return readAverage(handles.gpuFallback);
 }
 
 } // namespace caelestia::shell::services::sensorslib

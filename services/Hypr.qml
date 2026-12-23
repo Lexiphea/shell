@@ -37,18 +37,42 @@ Singleton {
 
     property string lastSpecialWorkspace: ""
 
+    // Lua form of the legacy dispatchers the shell and its default config use
+    readonly property var luaDispatchers: ({
+            workspace: ws => `hl.dsp.focus({ workspace = "${ws}" })`,
+            togglespecialworkspace: name => `hl.dsp.workspace.toggle_special("${name}")`,
+            movetoworkspace: args => {
+                const [ws, window] = args.split(",");
+                return `hl.dsp.window.move({ window = "${window}", workspace = "${ws}", follow = true })`;
+            },
+            togglefloating: window => `hl.dsp.window.float({ window = "${window}" })`,
+            pin: window => `hl.dsp.window.pin({ window = "${window}" })`,
+            killwindow: window => `hl.dsp.window.kill({ window = "${window}" })`,
+            dpms: state => ({
+                        off: `hl.dsp.dpms({ action = "disable" })`,
+                        on: `hl.dsp.dpms({ action = "enable" })`
+                    })[state]
+        })
+
     signal configReloaded
 
+    // Takes legacy dispatcher syntax and translates it for a Lua config. Anything else is sent as it is
     function dispatch(request: string): void {
-        Hyprland.dispatch(request);
+        const [, name, args] = request.match(/^(\S+)\s*(.*)$/) ?? [];
+        const toLua = usingLua && luaDispatchers[name];
+        Hyprland.dispatch(toLua && toLua(args) || request);
     }
 
     function focusWorkspace(ws: var): void {
-        dispatch(usingLua ? `hl.dsp.focus({ workspace = "${ws}" })` : `workspace ${ws}`);
+        dispatch(`workspace ${ws}`);
     }
 
     function toggleSpecial(name: string): void {
-        dispatch(usingLua ? `hl.dsp.workspace.toggle_special("${name}")` : `togglespecialworkspace ${name}`);
+        dispatch(`togglespecialworkspace ${name}`);
+    }
+
+    function setLayerRules(namespace: string, rules: var): void {
+        extras.batchMessage(Object.entries(rules).map(([rule, value]) => usingLua ? `eval hl.layer_rule({ match = { namespace = "${namespace}" }, ${rule} = ${value} })` : `keyword layerrule ${rule} ${Number(value)}, match:namespace ${namespace}`));
     }
 
     function cycleSpecialWorkspace(direction: string): void {
@@ -93,9 +117,13 @@ Singleton {
         return specialName ? workspaces.values.find(ws => ws.name === specialName) ?? null : null;
     }
 
+    // The workspace the monitor shows: its open special workspace, else its active one
+    function shownWorkspace(monitor: HyprlandMonitor): HyprlandWorkspace {
+        return openSpecialFor(monitor) ?? monitor?.activeWorkspace ?? null;
+    }
+
     function hasFullscreen(monitor: HyprlandMonitor): bool {
-        const workspace = openSpecialFor(monitor) ?? monitor?.activeWorkspace;
-        return workspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false;
+        return shownWorkspace(monitor)?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false;
     }
 
     // Whether only floating, non-fullscreen windows sit over the monitor's desktop, counting an open special workspace

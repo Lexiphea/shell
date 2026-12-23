@@ -20,8 +20,14 @@ LazyListView {
 
     spacing: Tokens.spacing.small
     readyDelay: 1
-    cacheBuffer: 400
+    cacheBuffer: visible || keepWarm.running ? 400 : 0
     asynchronous: true
+
+    // Keep the viewport ready. Discard offscreen rows after the panel has been idle.
+    onVisibleChanged: {
+        if (!visible)
+            keepWarm.restart();
+    }
 
     onViewportAdjustNeeded: d => {
         if (contentYAnim.running)
@@ -119,18 +125,22 @@ LazyListView {
             }
 
             Behavior on y {
-                enabled: notif.LazyListView.ready
+                enabled: root.visible && notif.LazyListView.ready
 
                 Anim {}
             }
 
             Behavior on opacity {
+                enabled: root.visible
+
                 Anim {
                     type: Anim.DefaultEffects
                 }
             }
 
             Behavior on scale {
+                enabled: root.visible
+
                 Anim {}
             }
 
@@ -145,5 +155,11 @@ LazyListView {
 
         target: root.container
         property: "contentY"
+    }
+
+    Timer {
+        id: keepWarm
+
+        interval: 10000
     }
 }

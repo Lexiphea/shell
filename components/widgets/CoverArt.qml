@@ -30,7 +30,7 @@ Item {
         color: Qt.alpha(root.fallbackColour, 1)
         opacity: root.fallbackColour.a
 
-        layer.enabled: true
+        layer.enabled: root.visible
         layer.smooth: true
         // Slight glow to separate from bg
         layer.effect: MultiEffect {
@@ -42,7 +42,7 @@ Item {
 
         Anim on rotation {
             running: true
-            paused: !Players.active?.isPlaying
+            paused: !root.visible || !Players.active?.isPlaying
             from: 360
             to: 0
             duration: 23500
@@ -93,7 +93,7 @@ Item {
 
         source: Players.getArtUrl(Players.active)
 
-        layer.enabled: true
+        layer.enabled: root.visible
         layer.effect: ShaderEffect {
             readonly property Item maskSource: shape
             readonly property real angle: shape.rotation * Math.PI / 180

@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import M3Shapes
 import Caelestia.Config
 import Caelestia.I18n
@@ -189,8 +188,7 @@ StyledRect {
         required property list<string> command
 
         function exec(): void {
-            if (!SessionManager.exec(command))
-                Quickshell.execDetached(command);
+            Exec.run(command);
         }
 
         Layout.fillWidth: true

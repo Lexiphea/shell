@@ -21,6 +21,7 @@ Singleton {
     property double ipApiBlockedUntil: 0
     property bool citiesLoaded: false
     property string pendingCoords
+    property string geocodedLocation // The configured city `loc` was looked up for, so reloads don't look it up again
 
     readonly property string icon: cc ? Icons.getWeatherIcon(cc.weatherCode) : "cloud_alert"
     readonly property string description: cc ? getWeatherCondition(cc.weatherCode) : Tr.tr("No weather")
@@ -32,6 +33,24 @@ Singleton {
     readonly property string sunset: cc ? Tr.formatDateTime(new Date(cc.sunset), Units.twelveHourClock ? "h:mm A" : "h:mm") : "--:--"
 
     readonly property var cachedCities: new Map()
+    readonly property var pendingLookups: new Set()
+
+    // Startup, preloaded dashboards and the lock screen can all ask for the same location.
+    function lookup(location: string, url: string, onSuccess: var, onError: var, headers: var): void {
+        if (pendingLookups.has(location) || location !== GlobalConfig.services.weatherLocation)
+            return;
+
+        pendingLookups.add(location);
+        Requests.get(url, text => {
+            pendingLookups.delete(location);
+            if (location === GlobalConfig.services.weatherLocation)
+                onSuccess(text);
+        }, error => {
+            pendingLookups.delete(location);
+            if (location === GlobalConfig.services.weatherLocation)
+                onError(error);
+        }, headers);
+    }
 
     function formatTemp(temp: var, compact = false): string {
         const unit = GlobalConfig.services.weatherUnits;
@@ -46,7 +65,7 @@ Singleton {
             if (configLocation.indexOf(",") !== -1 && !isNaN(parseFloat(configLocation.split(",")[0]))) {
                 loc = configLocation;
                 fetchCityFromCoords(configLocation);
-            } else {
+            } else if (configLocation !== geocodedLocation) {
                 fetchCoordsFromCity(configLocation);
             }
         } else if ((!loc || timer.elapsed() > 900) && !ipApiRequestPending && Date.now() >= ipApiBlockedUntil) {
@@ -183,7 +202,7 @@ Singleton {
             "User-Agent": `caelestia-shell/${CUtils.version} (+https://github.com/caelestia-dots/shell)`
         };
 
-        Requests.get(nominatimUrl, text => {
+        lookup(coords, nominatimUrl, text => {
             let geo;
             try {
                 geo = JSON.parse(text).features?.[0]?.properties.geocoding;
@@ -214,17 +233,18 @@ Singleton {
         const lang = Tr.locale.name.split("_")[0] || "en";
         const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=${lang}&format=json`;
 
-        Requests.get(url, text => {
+        lookup(cityName, url, text => {
             const json = JSON.parse(text);
             if (json.results && json.results.length > 0) {
                 const result = json.results[0];
                 loc = result.latitude + "," + result.longitude;
                 city = fixCityName(result.name);
+                geocodedLocation = cityName;
             } else {
+                // A missing city stays missing. Retry on the next reload instead of looping.
                 loc = "";
-                reload();
             }
-        });
+        }, error => console.warn(lc, `Geocoding request failed: ${error}`), {});
     }
 
     function fetchWeatherData(): void {
@@ -233,6 +253,8 @@ Singleton {
             return;
 
         Requests.get(url, text => {
+            if (url !== getWeatherUrl())
+                return;
             const json = JSON.parse(text);
             if (!json.current || !json.daily)
                 return;
@@ -333,6 +355,7 @@ Singleton {
 
     Connections {
         function onWeatherLocationChanged(): void {
+            root.geocodedLocation = "";
             root.reload();
         }
 

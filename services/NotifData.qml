@@ -37,7 +37,7 @@ QtObject {
     readonly property bool hasFullscreen: popup && Hypr.hasFullscreen(Hypr.focusedMonitor)
 
     readonly property Timer timer: Timer {
-        running: true
+        running: notif.popup
         interval: notif.expireTimeout > 0 ? notif.expireTimeout : notif.hasFullscreen ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout
         onTriggered: {
             // Always expire if the active workspace has a fullscreen window
@@ -60,22 +60,11 @@ QtObject {
                     if (status !== Image.Ready || width != TokenConfig.sizes.notifs.image || height != TokenConfig.sizes.notifs.image)
                         return;
 
-                    const cacheKey = notif.appName + notif.summary + notif.notificationId + notif.image;
-                    let h1 = 0xdeadbeef, h2 = 0x41c6ce57, ch;
-                    for (let i = 0; i < cacheKey.length; i++) {
-                        ch = cacheKey.charCodeAt(i);
-                        h1 = Math.imul(h1 ^ ch, 2654435761);
-                        h2 = Math.imul(h2 ^ ch, 1597334677);
-                    }
-                    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
-                    h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-                    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
-                    h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-                    const hash = (h2 >>> 0).toString(16).padStart(8, 0) + (h1 >>> 0).toString(16).padStart(8, 0);
-
-                    const cache = `${Paths.notifimagecache}/${hash}.png`;
-                    CUtils.saveItem(this, Qt.resolvedUrl(cache), () => {
-                        notif.image = cache;
+                    const original = notif.image;
+                    CUtils.saveItem(this, Qt.resolvedUrl(`${Paths.notifimagecache}/`), path => {
+                        if (notif.image !== original)
+                            return;
+                        notif.image = path;
                         notif.dummyImageLoader.active = false;
                     });
                 }
@@ -104,7 +93,7 @@ QtObject {
         }
 
         function onBodyChanged(): void {
-            notif.body = notif.notification.body;
+            notif.body = notif.decodeEntities(notif.notification.body);
         }
 
         function onAppIconChanged(): void {
@@ -165,6 +154,23 @@ QtObject {
         return Tr.trCtx("%1m", "abbreviated notification age, minutes").arg(m);
     }
 
+    // Bodies arrive XML-escaped since we advertise markup support, but plain-text displays don't decode them
+    function decodeEntities(text: string): string {
+        const named = {
+            quot: "\"",
+            apos: "'",
+            lt: "<",
+            gt: ">",
+            amp: "&"
+        };
+        return text.replace(/&(?:#(\d+)|#x([\da-f]+)|(quot|apos|lt|gt|amp));/gi, (match, dec, hex, name) => {
+            if (name)
+                return named[name.toLowerCase()];
+            const code = dec ? parseInt(dec, 10) : parseInt(hex, 16);
+            return code <= 0x10ffff ? String.fromCodePoint(code) : match; // Out-of-range references are left as is
+        });
+    }
+
     function maybeTriggerDummyImageLoader(): void {
         if (image && !image.startsWith("image://icon/") && !image.startsWith(Paths.notifimagecache))
             dummyImageLoader.active = true;
@@ -195,7 +201,7 @@ QtObject {
 
         notificationId = notification.id;
         summary = notification.summary;
-        body = notification.body;
+        body = decodeEntities(notification.body);
         appIcon = notification.appIcon;
         appName = notification.appName;
         image = notification.image;

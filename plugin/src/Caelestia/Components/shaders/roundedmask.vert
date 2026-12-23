@@ -11,6 +11,7 @@ layout(std140, binding = 0) uniform buf {
     vec2 size;
     vec4 radii;
     vec4 color;
+    vec4 subRect;
 };
 
 void main() {

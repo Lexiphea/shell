@@ -5,8 +5,10 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.UPower
 import Caelestia.Config
+import Caelestia.State
 import Caelestia.Services
 import qs.services
+import qs.utils
 import qs.modules.lock
 
 Scope {
@@ -34,11 +36,11 @@ Scope {
         if (action === "lock")
             lock.lock.locked = true;
         else if (action === "unlock")
-            lock.lock.locked = false;
+            lock.lock.unlock();
         else if (typeof action === "string")
-            Hypr.dispatch(Hypr.usingLua && ["dpms off", "dpms on"].includes(action) ? `hl.dsp.dpms({ action = "${action === "dpms off" ? "disable" : "enable"}" })` : action);
-        else if (!SessionManager.exec(action))
-            Quickshell.execDetached(action);
+            Hypr.dispatch(action);
+        else
+            Exec.run(action);
     }
 
     Connections {
@@ -70,6 +72,8 @@ Scope {
                 if (modelData.inhibitWhenAudio && root.hasPlayer)
                     return false;
                 if (modelData.inhibitWhenCharging && root.isCharging)
+                    return false;
+                if ((modelData.respectInhibitors ?? true) && RuntimeState.inhibitIdle)
                     return false;
                 return true;
             }

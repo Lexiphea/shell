@@ -77,6 +77,20 @@ PageBase {
             onToggled: GlobalConfig.dashboard.showWeather = checked
         }
 
+        SectionHeader {
+            text: Tr.tr("Media")
+        }
+
+        TextFieldRow {
+            first: true
+            last: true
+            label: Tr.tr("Animation")
+            icon: "gif_box"
+            supportingText: Tr.tr("GIF that dances along to the music in the media tab")
+            value: GlobalConfig.paths.mediaGif
+            onEdited: text => GlobalConfig.paths.mediaGif = text.trim()
+        }
+
         // Performance widgets
         SectionHeader {
             text: Tr.tr("Performance widgets")
@@ -131,7 +145,6 @@ PageBase {
             label: Tr.tr("Drag threshold")
             subtext: Tr.tr("Pixels dragged before the dashboard opens")
             value: Config.dashboard.dragThreshold
-            from: 0
             to: 200
             stepSize: 5
             onMoved: v => GlobalConfig.dashboard.dragThreshold = v

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <compare>
+#include <optional>
 #include <utility>
 
 using Qt::StringLiterals::operator""_s;
@@ -22,6 +23,9 @@ Q_LOGGING_CATEGORY(lcAppDb, "caelestia.appdb", QtInfoMsg)
 
 void initDb(const QSqlDatabase& db) {
     QSqlQuery query(db);
+    // Launches are recorded on the GUI thread, and a full sync per commit takes ~8 ms there; WAL takes ~0.01 ms
+    query.exec(u"PRAGMA journal_mode=WAL"_s);
+    query.exec(u"PRAGMA synchronous=NORMAL"_s);
     query.exec(u"CREATE TABLE IF NOT EXISTS frequencies (id TEXT PRIMARY KEY, frequency INTEGER, last_used INTEGER)"_s);
 
     // Databases from before launch times were tracked
@@ -152,8 +156,14 @@ AppDb::AppDb(QObject* parent)
 
     auto db = QSqlDatabase::addDatabase(u"QSQLITE"_s, m_uuid);
     db.setDatabaseName(u":memory:"_s);
-    db.open();
-    initDb(db);
+}
+
+QSqlDatabase AppDb::database() const {
+    auto db = QSqlDatabase::database(m_uuid, false);
+    if (!db.isOpen() && db.open()) {
+        initDb(db);
+    }
+    return db;
 }
 
 QString AppDb::uuid() const {
@@ -240,7 +250,7 @@ QQmlListProperty<AppEntry> AppDb::apps() {
 
 void AppDb::registerLaunch(const QString& id) {
     const auto now = QDateTime::currentSecsSinceEpoch();
-    const auto db = QSqlDatabase::database(m_uuid);
+    const auto db = database();
     QSqlQuery query(db);
 
     query.prepare(u"INSERT INTO frequencies (id, frequency, last_used) "
@@ -336,25 +346,28 @@ bool AppDb::sortApps() {
     auto sorted = m_apps.values();
     const auto now = QDateTime::currentSecsSinceEpoch();
 
-    // Pre-compute favourite status and frecency to avoid recomputing them during sort
+    // Pre-compute favourite status, frecency and name to avoid recomputing them during sort
     QSet<const AppEntry*> favSet;
     QHash<const AppEntry*, double> frecencies;
+    QHash<const AppEntry*, QString> names;
     favSet.reserve(sorted.size());
     frecencies.reserve(sorted.size());
+    names.reserve(sorted.size());
     for (const auto* app : std::as_const(sorted)) {
         if (isFavourite(app))
             favSet.insert(app);
         frecencies.insert(app, app->frecency(now));
+        names.insert(app, app->name());
     }
 
-    std::ranges::sort(sorted, [&favSet, &frecencies](AppEntry* a, AppEntry* b) {
+    std::ranges::sort(sorted, [&favSet, &frecencies, &names](AppEntry* a, AppEntry* b) {
         const bool aIsFav = favSet.contains(a);
         const bool bIsFav = favSet.contains(b);
         if (aIsFav != bIsFav)
             return aIsFav;
         if (const auto order = frecencies.value(a) <=> frecencies.value(b); std::is_neq(order))
             return std::is_gt(order);
-        return a->name().localeAwareCompare(b->name()) < 0;
+        return names.value(a).localeAwareCompare(names.value(b)) < 0;
     });
 
     if (sorted == m_sortedApps)
@@ -371,7 +384,7 @@ bool AppDb::isFavourite(const AppEntry* app) const {
 }
 
 std::pair<quint32, qint64> AppDb::getUsage(const QString& id) const {
-    const auto db = QSqlDatabase::database(m_uuid);
+    const auto db = database();
     QSqlQuery query(db);
 
     query.prepare(u"SELECT frequency, last_used FROM frequencies WHERE id = :id"_s);
@@ -384,10 +397,29 @@ std::pair<quint32, qint64> AppDb::getUsage(const QString& id) const {
     return {};
 }
 
+QHash<QString, std::pair<quint32, qint64>> AppDb::loadAllUsage() const {
+    QHash<QString, std::pair<quint32, qint64>> usage;
+    const auto db = database();
+    QSqlQuery query(db);
+
+    if (query.exec(u"SELECT id, frequency, last_used FROM frequencies"_s)) {
+        while (query.next()) {
+            usage.insert(query.value(0).toString(), { query.value(1).toUInt(), query.value(2).toLongLong() });
+        }
+    }
+
+    return usage;
+}
+
 void AppDb::updateAppUsage() {
-    for (auto* app : std::as_const(m_apps)) {
-        const auto [frequency, lastUsed] = getUsage(app->id());
-        app->setUsage(frequency, lastUsed);
+    if (m_apps.isEmpty()) {
+        return;
+    }
+
+    const auto usage = loadAllUsage();
+    for (auto it = m_apps.constBegin(); it != m_apps.constEnd(); ++it) {
+        const auto [frequency, lastUsed] = usage.value(it.key());
+        it.value()->setUsage(frequency, lastUsed);
     }
 
     if (sortApps()) {
@@ -398,13 +430,16 @@ void AppDb::updateAppUsage() {
 void AppDb::updateApps() {
     bool dirty = false;
     QSet<QString> newIds;
+    std::optional<QHash<QString, std::pair<quint32, qint64>>> usage;
 
     for (const auto& entry : std::as_const(m_entries)) {
         const auto id = entry->property("id").toString();
         newIds.insert(id);
         if (!m_apps.contains(id)) {
             dirty = true;
-            const auto [frequency, lastUsed] = getUsage(id);
+            if (!usage)
+                usage = loadAllUsage();
+            const auto [frequency, lastUsed] = usage->value(id);
             auto* const newEntry = new AppEntry(entry, frequency, lastUsed, this);
             QObject::connect(newEntry, &QObject::destroyed, this, [id, this] {
                 if (m_apps.remove(id)) {

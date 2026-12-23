@@ -64,6 +64,18 @@ void BlobGroup::setCornerFill(bool e) {
     markDirty();
 }
 
+bool BlobGroup::replaceUnderneath() const {
+    return m_replaceUnderneath;
+}
+
+void BlobGroup::setReplaceUnderneath(bool e) {
+    if (m_replaceUnderneath == e)
+        return;
+    m_replaceUnderneath = e;
+    emit replaceUnderneathChanged();
+    markDirty();
+}
+
 void BlobGroup::addShape(BlobShape* shape) {
     if (!shape || m_shapes.contains(shape))
         return;

@@ -9,6 +9,7 @@ import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.utils
 
 Item {
     id: root
@@ -106,7 +107,10 @@ Item {
             text: Tr.tr("Open settings")
             icon: "settings"
 
-            onClicked: root.popouts.detachRequested("audio")
+            onClicked: {
+                Exec.app(Config.general.apps.audio);
+                root.popouts.hasCurrent = false;
+            }
         }
     }
 }

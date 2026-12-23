@@ -24,15 +24,11 @@ class Lyrics : public QObject {
     Q_PROPERTY(caelestia::shell::config::LyricsBackend::Enum backend READ backend NOTIFY backendChanged)
     Q_PROPERTY(caelestia::shell::config::LyricsBackend::Enum preferredBackend READ preferredBackend WRITE
             setPreferredBackend NOTIFY preferredBackendChanged)
-    Q_PROPERTY(QList<caelestia::shell::services::LyricCandidate> lyricCandidates READ lyricCandidates NOTIFY
-            lyricCandidatesChanged)
     Q_PROPERTY(caelestia::shell::services::LyricCandidate selectedCandidate READ selectedCandidate WRITE
             setSelectedCandidate NOTIFY selectedCandidateChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(bool hasLyrics READ hasLyrics NOTIFY hasLyricsChanged)
     Q_PROPERTY(qreal offset READ offset WRITE setOffset NOTIFY offsetChanged)
-    Q_PROPERTY(QString trackArtist READ trackArtist NOTIFY trackChanged)
-    Q_PROPERTY(QString trackTitle READ trackTitle NOTIFY trackChanged)
 
 public:
     explicit Lyrics(QObject* parent = nullptr);
@@ -41,41 +37,33 @@ public:
     [[nodiscard]] LyricsBackend backend() const;
     [[nodiscard]] LyricsBackend preferredBackend() const;
     void setPreferredBackend(LyricsBackend value);
-    [[nodiscard]] QList<LyricCandidate> lyricCandidates() const;
     [[nodiscard]] LyricCandidate selectedCandidate() const;
     void setSelectedCandidate(const LyricCandidate& value);
     [[nodiscard]] bool loading() const;
     [[nodiscard]] bool hasLyrics() const;
     [[nodiscard]] qreal offset() const;
     void setOffset(qreal value);
-    [[nodiscard]] QString trackArtist() const;
-    [[nodiscard]] QString trackTitle() const;
 
     [[nodiscard]] Q_INVOKABLE int indexForTime(qreal time) const;
     [[nodiscard]] Q_INVOKABLE qreal timeForIndex(int index) const;
     Q_INVOKABLE void setTrack(
         const QString& artist, const QString& title, const QString& album = {}, qreal duration = 0.0);
     Q_INVOKABLE void clearTrack();
-    Q_INVOKABLE void refresh();
 
 signals:
     void lyricsChanged();
     void backendChanged();
     void preferredBackendChanged();
-    void lyricCandidatesChanged();
     void selectedCandidateChanged();
     void loadingChanged();
     void hasLyricsChanged();
     void offsetChanged();
-    void trackChanged();
 
 private:
     void setBackend(LyricsBackend value);
     void setLoading(bool value);
     void setLines(QVector<LyricLine> lines, LyricsBackend source);
     void clearLines();
-    void appendCandidates(const QList<LyricCandidate>& add);
-    void clearCandidates();
     void adoptCandidate(const LyricCandidate& cand);
 
     void scheduleLoad();
@@ -84,12 +72,11 @@ private:
     int newRequestId();
 
     void tryLocal(int reqId);
-    void tryLrclib(int reqId);
+    void tryLrclib(int reqId, bool allowChain = true);
     void tryNetEase(int reqId);
     void chainNext(LyricsBackend justFailed, int reqId);
 
-    void searchLrclibCandidates(int reqId);
-    void searchNetEaseCandidates(int reqId);
+    [[nodiscard]] bool hasSavedSelection() const;
 
     void fetchLrclibById(const QString& id, int reqId);
     void fetchNetEaseLyricsById(const QString& id, int reqId);
@@ -127,7 +114,6 @@ private:
     QStringList m_lyrics;
     LyricsBackend m_backend = LyricsBackend::Auto;
     LyricsBackend m_preferredBackend = LyricsBackend::Auto;
-    QList<LyricCandidate> m_candidates;
     LyricCandidate m_selected;
     bool m_loading = false;
     bool m_hasLyrics = false;
@@ -137,6 +123,7 @@ private:
     QString m_title;
     QString m_album;
     qreal m_duration = 0.0;
+    bool m_lastLrclibQueriedWithoutDuration = false;
 
     int m_currentRequestId = 0;
     QList<QPointer<QNetworkReply>> m_pendingReplies;

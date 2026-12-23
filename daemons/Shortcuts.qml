@@ -12,7 +12,7 @@ import qs.modules.nexus
 Scope {
     id: root
 
-    readonly property bool hasFullscreen: Hypr.focusedWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false
+    readonly property bool hasFullscreen: Hypr.hasFullscreen(Hypr.focusedMonitor)
 
     // qmllint disable unresolved-type
     CustomShortcut {
@@ -49,6 +49,7 @@ Scope {
     DrawerShortcut {
         name: "launcher"
         description: "Toggle launcher"
+        overFullscreen: true
     }
 
     DrawerShortcut {
@@ -66,7 +67,7 @@ Scope {
     IpcHandler {
         function toggle(drawer: string): void {
             if (list().split("\n").includes(drawer)) {
-                if (root.hasFullscreen && ["launcher", "session", "dashboard"].includes(drawer))
+                if (root.hasFullscreen && ["session", "dashboard"].includes(drawer))
                     return;
                 const screenState = ShellState.forActive();
                 screenState[drawer] = !screenState[drawer];
@@ -126,16 +127,17 @@ Scope {
         defaultLogLevel: LoggingCategory.Info
     }
 
-    // Toggles a drawer on the active screen, unless a fullscreen app has focus
+    // Toggles a drawer on the active screen. Only drawers that draw over a fullscreen app open while one has focus.
     // qmllint disable unresolved-type
     component DrawerShortcut: CustomShortcut {
         // qmllint enable unresolved-type
         id: shortcut
 
         property bool available: true
+        property bool overFullscreen
 
         onPressed: {
-            if (root.hasFullscreen || !shortcut.available)
+            if ((root.hasFullscreen && !shortcut.overFullscreen) || !shortcut.available)
                 return;
             const screenState = ShellState.forActive();
             screenState[shortcut.name] = !screenState[shortcut.name];

@@ -18,6 +18,7 @@ layout(std140, binding = 0) uniform buf {
     int hasInverted;
     float invertedRadius;
     float dpr;
+    float kFrame;
     vec4 invertedOuter;
     vec4 invertedInner;
     vec4 rectData[80];
@@ -58,34 +59,59 @@ float smaxSharpA(float a, float b, float k) {
     return max(a, b) + blend;
 }
 
-void main() {
-    // Snap to the device pixel centre: each renderer interpolates this over a different quad, and the
-    // resulting float noise would flip ownership where two SDFs tie, leaving pixels no renderer draws
-    vec2 pixel = vec2(paddedX, paddedY) + qt_TexCoord0 * vec2(paddedW, paddedH);
-    pixel = (floor(pixel * dpr) + 0.5) / dpr;
+bool inRange(int i, vec2 pixel) {
+    vec2 extent = rectData[i * 5 + 3].xy + vec2(smoothFactor * 1.5);
+    return all(lessThanEqual(abs(pixel - rectData[i * 5].xy), extent));
+}
+
+bool isolated(int index, vec2 pixel) {
+    if (hasInverted != 0) {
+        vec2 margin = invertedInner.zw - abs(pixel - invertedInner.xy);
+        if (min(margin.x, margin.y) <= invertedRadius + smoothFactor)
+            return false;
+    }
+    for (int i = 0; i < rectCount; ++i) {
+        if (i != index && inRange(i, pixel))
+            return false;
+    }
+    return true;
+}
+
+float distanceAt(vec2 pixel) {
+    // In the interior of a resting panel the rounded box reduces to its
+    // straight edges. Only take this path outside every other blend region.
+    if (myIndex >= 0) {
+        int base = myIndex * 5;
+        vec4 box = rectData[base];
+        vec4 props = rectData[base + 1];
+        vec4 radii = rectData[base + 4];
+        vec2 q = abs(pixel - box.xy) - box.zw;
+        float d = max(q.x, q.y);
+        float radius = max(max(radii.x, radii.y), max(radii.z, radii.w));
+        if (d < -radius && props.yzw == vec3(0.0, 0.0, 1.0) &&
+            rectData[base + 2] == vec4(1.0, 0.0, 0.0, 1.0) && isolated(myIndex, pixel))
+            return d;
+    }
 
     // Phase 1: per-rect SDF, hard-min baseline and owner. The smooth blend comes later
     // because excluded pairs must skip it, which needs the pairwise pass.
     float dArr[16];
     int owner = -2;
+    int nearby = 0;
     float minDist = 1e10;
     float mergedSdf = 1e10;
 
     for (int i = 0; i < rectCount; i++) {
         vec4 rect = rectData[i * 5];         // cx, cy, hw, hh
-        vec4 props = rectData[i * 5 + 1];    // excludeMask(int bits), 0, 0, minEig
+        vec4 props = rectData[i * 5 + 1];    // excludeMask(int bits), xProx, yProx, minEig
         vec4 invDm = rectData[i * 5 + 2];    // inverse deform matrix
-        vec4 sh = rectData[i * 5 + 3];       // screenHalfX, screenHalfY, 0, 0
+        vec4 sh = rectData[i * 5 + 3];       // screenHalfX, screenHalfY, hasSink, 0
         vec4 radii = rectData[i * 5 + 4];    // effective per-corner radii (tr, br, bl, tl)
 
         vec2 center = rect.xy;
 
-        // AABB early-out: skip rects far from this pixel
-        vec2 extent = sh.xy + vec2(smoothFactor * 1.5);
-        if (abs(pixel.x - center.x) > extent.x || abs(pixel.y - center.y) > extent.y) {
-            dArr[i] = 1e10;
+        if (!inRange(i, pixel))
             continue;
-        }
 
         // Apply pre-computed inverse deformation to the evaluation point
         mat2 invDeform = mat2(invDm.xy, invDm.zw);
@@ -99,23 +125,11 @@ void main() {
 
         // Scale SDF on the axis facing a nearby border to narrow the smin blend zone
         // in that direction only, without reducing k (which would cause sharp edges).
-        if (hasInverted != 0) {
+        // xProx and yProx are pre-computed on CPU in props.yz (0 when far from border or no inverted rect).
+        float xProx = props.y;
+        float yProx = props.z;
+        if (xProx > 0.0 || yProx > 0.0) {
             vec2 screenHalf = sh.xy;
-
-            float distY0 = (center.y + screenHalf.y) - (invertedInner.y - invertedInner.w);
-            float distY1 = (invertedInner.y + invertedInner.w) - (center.y - screenHalf.y);
-            float distX0 = (center.x + screenHalf.x) - (invertedInner.x - invertedInner.z);
-            float distX1 = (invertedInner.x + invertedInner.z) - (center.x - screenHalf.x);
-
-            // 0 = far from border, 1 = at border (max compression)
-            float yProx = 1.0 - min(
-                smoothstep(0.0, smoothFactor, distY0),
-                smoothstep(0.0, smoothFactor, distY1)
-            );
-            float xProx = 1.0 - min(
-                smoothstep(0.0, smoothFactor, distX0),
-                smoothstep(0.0, smoothFactor, distX1)
-            );
 
             // Smooth axis weights: gradient-based at corners, face-based inside.
             vec2 q = abs(pixel - center) - screenHalf;
@@ -140,17 +154,20 @@ void main() {
             d *= scale;
         }
 
-        dArr[i] = d;
         mergedSdf = min(mergedSdf, d);
-        if (d < smoothFactor && d < minDist) {
-            minDist = d;
-            owner = i;
+        if (d < smoothFactor) {
+            nearby |= 1 << i;
+            dArr[i] = d;
+            if (d < minDist) {
+                minDist = d;
+                owner = i;
+            }
         }
     }
 
     // Each renderer only outputs pixels it owns, so every pixel is drawn exactly once and
     // translucent overlaps aren't doubly opaque. An owner is always within smoothFactor of
-    // its shape, which its quad (padded by at least smoothFactor) covers, so this leaves no gaps.
+    // its shape, which its padded quad covers, so this leaves no gaps.
     // myIndex == -1: inverted rect renders border-owned pixels
     // myIndex >= 0: individual rect renders its owned pixels
     // The frame can only take a pixel from a rect, never give one, so a rect renderer that
@@ -163,76 +180,65 @@ void main() {
         float dOuter = sdRoundedBox(pixel, invertedOuter.xy, invertedOuter.zw, 0.0) - 1.0;
         float dInner = sdRoundedBox(pixel, invertedInner.xy, invertedInner.zw, invertedRadius);
 
-        // Border sinks: track the opposite rect edge, clamped to border thickness
-        float innerTop = invertedInner.y - invertedInner.w;
-        float innerBot = invertedInner.y + invertedInner.w;
-        float innerLeft = invertedInner.x - invertedInner.z;
-        float innerRight = invertedInner.x + invertedInner.z;
-        float outerTop = invertedOuter.y - invertedOuter.w;
-        float outerBot = invertedOuter.y + invertedOuter.w;
-        float outerLeft = invertedOuter.x - invertedOuter.z;
-        float outerRight = invertedOuter.x + invertedOuter.z;
+        // Border sinks: only run when at least one rect penetrates the border (hasInverted > 1)
+        if (hasInverted > 1) {
+            float innerTop = invertedInner.y - invertedInner.w;
+            float innerBot = invertedInner.y + invertedInner.w;
+            float innerLeft = invertedInner.x - invertedInner.z;
+            float innerRight = invertedInner.x + invertedInner.z;
+            float outerTop = invertedOuter.y - invertedOuter.w;
+            float outerBot = invertedOuter.y + invertedOuter.w;
+            float outerLeft = invertedOuter.x - invertedOuter.z;
+            float outerRight = invertedOuter.x + invertedOuter.z;
 
-        // Sink onset / residual overlap: how far a rect must penetrate the border before
-        // the inner wall recedes to form its pocket. Too low and the wall recedes faster
-        // than the junction can stay convex, denting the inner edge inward near the rect's
-        // (squared) corners; too high and the rect nestles too deep before the wall yields.
-        // Half the circular smin gap-closing distance, (2-sqrt2)k/2.
-        float preOff = smoothFactor * (2.0 - sqrt(2.0)) * 0.5;
-        float s = smoothFactor * 2.0;
+            // Half the circular smin gap-closing distance, (2 - sqrt(2)) / 2 * smoothFactor
+            float preOff = smoothFactor * 0.29289322;
+            float s = smoothFactor * 2.0;
 
-        // Perpendicular proximity: full strength in border, fade inside inner area
-        float topZone = 1.0 - smoothstep(innerTop, innerTop + smoothFactor, pixel.y);
-        float botZone = smoothstep(innerBot - smoothFactor, innerBot, pixel.y);
-        float leftZone = 1.0 - smoothstep(innerLeft, innerLeft + smoothFactor, pixel.x);
-        float rightZone = smoothstep(innerRight - smoothFactor, innerRight, pixel.x);
+            // Perpendicular proximity: full strength in border, fade inside inner area
+            float topZone = 1.0 - smoothstep(innerTop, innerTop + smoothFactor, pixel.y);
+            float botZone = smoothstep(innerBot - smoothFactor, innerBot, pixel.y);
+            float leftZone = 1.0 - smoothstep(innerLeft, innerLeft + smoothFactor, pixel.x);
+            float rightZone = smoothstep(innerRight - smoothFactor, innerRight, pixel.x);
 
-        float sinkValue = 0.0;
-        for (int i = 0; i < rectCount; i++) {
-            // Screen-space center and pre-computed AABB half-extents
-            vec2 ctr = rectData[i * 5].xy;
-            vec2 sinkSh = rectData[i * 5 + 3].xy;
+            float sinkValue = 0.0;
+            for (int i = 0; i < rectCount; i++) {
+                vec4 sinkData = rectData[i * 5 + 3];
+                if (sinkData.z <= 0.0)
+                    continue;
 
-            // Top border: track rect's BOTTOM edge, only within border thickness
-            float topPen = clamp(innerTop - (ctr.y + sinkSh.y) - preOff, 0.0, innerTop - outerTop);
+                // Screen-space center and pre-computed AABB half-extents
+                vec2 ctr = rectData[i * 5].xy;
+                vec2 sinkSh = sinkData.xy;
 
-            // Bottom border: track rect's TOP edge
-            float botPen = clamp((ctr.y - sinkSh.y) - innerBot - preOff, 0.0, outerBot - innerBot);
+                // Top border: track rect's BOTTOM edge, only within border thickness
+                float topPen = clamp(innerTop - (ctr.y + sinkSh.y) - preOff, 0.0, innerTop - outerTop);
 
-            // Left border: track rect's RIGHT edge
-            float leftPen = clamp(innerLeft - (ctr.x + sinkSh.x) - preOff, 0.0, innerLeft - outerLeft);
+                // Bottom border: track rect's TOP edge
+                float botPen = clamp((ctr.y - sinkSh.y) - innerBot - preOff, 0.0, outerBot - innerBot);
 
-            // Right border: track rect's LEFT edge
-            float rightPen = clamp((ctr.x - sinkSh.x) - innerRight - preOff, 0.0, outerRight - innerRight);
+                // Left border: track rect's RIGHT edge
+                float leftPen = clamp(innerLeft - (ctr.x + sinkSh.x) - preOff, 0.0, innerLeft - outerLeft);
 
-            // No penetration means no sink
-            if (max(max(topPen, botPen), max(leftPen, rightPen)) <= 0.0)
-                continue;
+                // Right border: track rect's LEFT edge
+                float rightPen = clamp((ctr.x - sinkSh.x) - innerRight - preOff, 0.0, outerRight - innerRight);
 
-            // Lateral distance from pixel to rect's extent along each edge
-            float hLat = max(abs(pixel.x - ctr.x) - sinkSh.x, 0.0);
-            float vLat = max(abs(pixel.y - ctr.y) - sinkSh.y, 0.0);
+                // Lateral distance from pixel to rect's extent along each edge
+                float hLat = max(abs(pixel.x - ctr.x) - sinkSh.x, 0.0);
+                float vLat = max(abs(pixel.y - ctr.y) - sinkSh.y, 0.0);
 
-            float sink = max(
-                max(topPen * smoothstep(s, 0.0, hLat) * topZone,
-                    botPen * smoothstep(s, 0.0, hLat) * botZone),
-                max(leftPen * smoothstep(s, 0.0, vLat) * leftZone,
-                    rightPen * smoothstep(s, 0.0, vLat) * rightZone)
-            );
-            sinkValue = max(sinkValue, sink);
+                float sink = max(
+                    max(topPen * smoothstep(s, 0.0, hLat) * topZone,
+                        botPen * smoothstep(s, 0.0, hLat) * botZone),
+                    max(leftPen * smoothstep(s, 0.0, vLat) * leftZone,
+                        rightPen * smoothstep(s, 0.0, vLat) * rightZone)
+                );
+                sinkValue = max(sinkValue, sink);
+            }
+
+            dInner -= sinkValue;
         }
 
-        dInner -= sinkValue;
-
-        // The circular smax fillet has radius kFrame; when it exceeds the border thickness
-        // it can't complete inside the border, so the sharp outer-box term bleeds onto the
-        // inner edge and bulges the inner corners (worst when thickness < smoothFactor — the
-        // default border is thinner than the blend radius). Clamp kFrame to the thinnest side
-        // so the inner edge stays a clean constant-radius arc. Each inner corner is bounded by
-        // its thinner adjacent side, so the global min is correct for every corner.
-        float minThick = min(min(innerTop - outerTop, outerBot - innerBot),
-                             min(innerLeft - outerLeft, outerRight - innerRight));
-        float kFrame = clamp(min(smoothFactor, minThick - 1.0), 1.0, smoothFactor);
         dFrame = smaxSharpA(dOuter, -dInner, kFrame);
 
         if (dFrame < minDist)
@@ -242,26 +248,39 @@ void main() {
     if (owner != myIndex)
         discard;
 
-    // Phase 2: pair-wise smin contributions, skipping excluded pairs. Pair smin <= min,
-    // so taking the min over all non-excluded pair smins gives the smoothly-merged SDF.
-    // Circular smin deviates from min only where BOTH distances are < smoothFactor.
-    for (int i = 0; i < rectCount; i++) {
-        if (dArr[i] >= smoothFactor)
-            continue;
-        int excludeMask = floatBitsToInt(rectData[i * 5 + 1].x);
-        for (int j = i + 1; j < rectCount; j++) {
-            if (dArr[j] >= smoothFactor)
+    // Phase 2: circular smin only blends pairs within smoothFactor. Clearing the
+    // lowest set bit leaves zero unless at least two panels qualify.
+    if ((nearby & (nearby - 1)) != 0) {
+        for (int i = 0; i < rectCount; ++i) {
+            if ((nearby & (1 << i)) == 0)
                 continue;
-            if ((excludeMask & (1 << j)) != 0)
-                continue;
-            mergedSdf = min(mergedSdf, smin(dArr[i], dArr[j], smoothFactor));
+            int partners = nearby & ~floatBitsToInt(rectData[i * 5 + 1].x);
+            for (int j = i + 1; j < rectCount; ++j) {
+                if ((partners & (1 << j)) != 0)
+                    mergedSdf = min(mergedSdf, smin(dArr[i], dArr[j], smoothFactor));
+            }
         }
     }
 
     if (hasInverted != 0)
         mergedSdf = smin(mergedSdf, dFrame, smoothFactor);
 
+    return mergedSdf;
+}
+
+void main() {
+    // Snap all renderers to the same device pixel to break ownership ties
+    // consistently across differently sized quads.
+    vec2 pixel = vec2(paddedX, paddedY) + qt_TexCoord0 * vec2(paddedW, paddedH);
+    pixel = (floor(pixel * dpr) + 0.5) / dpr;
+
+    // Compute derivatives after both paths rejoin. Returning a solid colour
+    // early would leave undefined derivatives along the interior boundary.
+    float mergedSdf = distanceAt(pixel);
     float fw = fwidth(mergedSdf);
     float alpha = 1.0 - smoothstep(-fw, fw, mergedSdf);
-    fragColor = vec4(color.rgb * alpha, alpha) * qt_Opacity;
+    if (color.a > 0.5)
+        fragColor = vec4(color.rgb * (alpha * qt_Opacity), alpha);
+    else
+        fragColor = vec4(color.rgb * alpha, alpha) * qt_Opacity;
 }

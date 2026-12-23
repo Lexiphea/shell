@@ -100,6 +100,8 @@ Item {
     }
 
     Behavior on implicitHeight {
+        enabled: root.visible
+
         Anim {}
     }
 

@@ -1,11 +1,9 @@
 pragma Singleton
 
-import ".."
 import QtQuick
 import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Services
 import qs.services
 import qs.utils
 import qs.modules.launcher.services
@@ -35,21 +33,15 @@ Singleton {
         // Untranslated, so usage survives a language change
         readonly property string usageId: `action:${modelData.name}`
 
-        function onClicked(list: AppList): void {
-            if (command.length === 0)
-                return;
+        // Text an "autocomplete" action puts in the search field instead of running. Undefined for other actions
+        readonly property var autocomplete: command[0] === "autocomplete" ? command[1] : undefined
 
-            if (command[0] === "autocomplete" && command.length > 1) {
-                list.search.text = `${command[1]} `;
-                return;
-            }
-
-            list.screenState.launcher = false;
+        function run(): void {
             Apps.registerUse(usageId);
             if (command[0] === "setMode" && command.length > 1)
                 Colours.setMode(command[1]);
-            else if (!SessionManager.exec(command))
-                Exec.app(command);
+            else
+                Exec.run(command);
         }
     }
 }

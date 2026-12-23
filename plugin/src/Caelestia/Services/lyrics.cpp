@@ -5,9 +5,12 @@
 #include <qjsonarray.h>
 #include <qnetworkcookiejar.h>
 #include <qsavefile.h>
+#include <qstandardpaths.h>
 #include <qurlquery.h>
 
 #include <algorithm>
+#include <limits>
+#include <utility>
 
 #include "config/rootnodes.hpp"
 #include "config/serviceconfig.hpp"
@@ -28,6 +31,23 @@ namespace {
 
 constexpr int k_loadDebounceMs = 50;
 constexpr qreal k_indexFudge = 0.1;
+constexpr qreal k_maxDurationSecs = static_cast<qreal>(std::numeric_limits<int>::max());
+constexpr int k_lrclibMaxDurationSecs = 3600;
+
+[[nodiscard]] qreal sanitizeDuration(qreal duration) {
+    if (!qIsFinite(duration) || duration <= 0.0 || duration >= k_maxDurationSecs) {
+        return 0.0;
+    }
+    return duration;
+}
+
+[[nodiscard]] bool isUsableLrclibDuration(qreal duration) {
+    if (duration <= 0.0 || !qIsFinite(duration) || duration >= k_maxDurationSecs) {
+        return false;
+    }
+    const int secs = qRound(duration);
+    return secs >= 1 && secs <= k_lrclibMaxDurationSecs;
+}
 
 [[nodiscard]] const QHash<QByteArray, QByteArray>& netEaseHeaders() {
     static const QHash<QByteArray, QByteArray> k_h = {
@@ -108,10 +128,6 @@ void Lyrics::setPreferredBackend(LyricsBackend value) {
     scheduleLoad();
 }
 
-QList<LyricCandidate> Lyrics::lyricCandidates() const {
-    return m_candidates;
-}
-
 LyricCandidate Lyrics::selectedCandidate() const {
     return m_selected;
 }
@@ -189,14 +205,6 @@ void Lyrics::setOffset(qreal value) {
     persistTrackPrefs();
 }
 
-QString Lyrics::trackArtist() const {
-    return m_artist;
-}
-
-QString Lyrics::trackTitle() const {
-    return m_title;
-}
-
 int Lyrics::indexForTime(qreal time) const {
     if (m_lines.isEmpty()) {
         return -1;
@@ -225,35 +233,51 @@ qreal Lyrics::timeForIndex(int index) const {
 void Lyrics::setTrack(const QString& artist, const QString& title, const QString& album, qreal duration) {
     const QString a = artist.trimmed();
     const QString t = title.trimmed();
+    const QString al = album.trimmed();
+    const qreal d = sanitizeDuration(duration);
 
-    if (a == m_artist && t == m_title && album == m_album && qFuzzyCompare(duration + 1.0, m_duration + 1.0)) {
+    if (a == m_artist && t == m_title && al == m_album) {
+        // Duration is only a lookup hint: latch at most one unknown -> known transition
+        // so players reporting a moving length (e.g. live/MSE streams) never trigger a loop.
+        if (m_duration > 0.0 || d <= 0.0) {
+            return;
+        }
+        m_duration = d;
+        if (!m_loadDebounce->isActive() && !m_loading && !m_hasLyrics && !hasSavedSelection() &&
+            m_lastLrclibQueriedWithoutDuration && isUsableLrclibDuration(m_duration)) {
+            m_lastLrclibQueriedWithoutDuration = false;
+            cancelInFlight();
+            setLoading(true);
+            tryLrclib(newRequestId(), false);
+        }
         return;
     }
 
     m_artist = a;
     m_title = t;
-    m_album = album;
-    m_duration = duration;
-    emit trackChanged();
+    m_album = al;
+    m_duration = d;
+    m_lastLrclibQueriedWithoutDuration = false;
 
     scheduleLoad();
 }
 
 void Lyrics::clearTrack() {
+    m_loadDebounce->stop();
     cancelInFlight();
     m_artist.clear();
     m_title.clear();
     m_album.clear();
     m_duration = 0.0;
-    emit trackChanged();
+    m_lastLrclibQueriedWithoutDuration = false;
 
-    clearCandidates();
+    if (m_selected.isValid()) {
+        m_selected = {};
+        emit selectedCandidateChanged();
+    }
+
     clearLines();
     setLoading(false);
-}
-
-void Lyrics::refresh() {
-    scheduleLoad();
 }
 
 void Lyrics::setBackend(LyricsBackend value) {
@@ -301,32 +325,7 @@ void Lyrics::clearLines() {
     emit hasLyricsChanged();
 }
 
-void Lyrics::appendCandidates(const QList<LyricCandidate>& add) {
-    if (add.isEmpty()) {
-        return;
-    }
-    bool changed = false;
-    for (const auto& c : add) {
-        if (!m_candidates.contains(c)) {
-            m_candidates.append(c);
-            changed = true;
-        }
-    }
-    if (changed) {
-        emit lyricCandidatesChanged();
-    }
-}
-
-void Lyrics::clearCandidates() {
-    if (m_candidates.isEmpty()) {
-        return;
-    }
-    m_candidates.clear();
-    emit lyricCandidatesChanged();
-}
-
 void Lyrics::adoptCandidate(const LyricCandidate& cand) {
-    appendCandidates({ cand });
     m_selected = cand;
     emit selectedCandidateChanged();
     persistTrackPrefs();
@@ -342,13 +341,16 @@ int Lyrics::newRequestId() {
 }
 
 void Lyrics::cancelInFlight() {
-    for (const auto& ptr : std::as_const(m_pendingReplies)) {
+    // Invalidate current request ID before aborting, as QNetworkReply::abort()
+    // can emit finished() synchronously and would otherwise chain the stale request.
+    ++m_currentRequestId;
+    const auto replies = std::exchange(m_pendingReplies, {});
+    for (const auto& ptr : replies) {
         if (auto* const reply = ptr.data()) {
             reply->abort();
             reply->deleteLater();
         }
     }
-    m_pendingReplies.clear();
 }
 
 void Lyrics::trackReply(QNetworkReply* reply) {
@@ -358,20 +360,33 @@ void Lyrics::trackReply(QNetworkReply* reply) {
     m_pendingReplies.append(QPointer<QNetworkReply>(reply));
 }
 
+bool Lyrics::hasSavedSelection() const {
+    const QString key = trackKey();
+    if (key.isEmpty()) {
+        return false;
+    }
+    const QJsonObject saved = m_lyricsMap.value(key).toObject();
+    return !saved.value(u"backend"_s).toString().isEmpty() && !saved.value(u"id"_s).toString().isEmpty();
+}
+
 void Lyrics::doLoad() {
     if (m_artist.isEmpty() && m_title.isEmpty()) {
         clearLines();
-        clearCandidates();
         setLoading(false);
         return;
     }
 
     cancelInFlight();
     const int reqId = newRequestId();
+    m_lastLrclibQueriedWithoutDuration = false;
 
     setLoading(true);
     clearLines();
-    clearCandidates();
+
+    // Clear stale selection before restoring prefs so a same-track reload doesn't
+    // short-circuit in setSelectedCandidate() and leave loading stuck true.
+    const bool hadSelected = m_selected.isValid();
+    m_selected = {};
 
     // Restore per-track prefs (offset, last-selected backend/id)
     m_settingFromPrefs = true;
@@ -385,16 +400,16 @@ void Lyrics::doLoad() {
     }
     m_settingFromPrefs = false;
 
-    // Always populate online candidates for the picker, regardless of preferred backend
-    searchLrclibCandidates(reqId);
-    searchNetEaseCandidates(reqId);
-
     if (restored.isValid()) {
         // Honor saved selection for this track
         m_settingFromPrefs = true;
         setSelectedCandidate(restored);
         m_settingFromPrefs = false;
         return;
+    }
+
+    if (hadSelected) {
+        emit selectedCandidateChanged();
     }
 
     // Primary attempt by preferred backend
@@ -417,6 +432,12 @@ void Lyrics::doLoad() {
 
 void Lyrics::chainNext(LyricsBackend justFailed, int reqId) {
     if (m_preferredBackend != LyricsBackend::Auto) {
+        if (justFailed == LyricsBackend::LRCLIB && m_lastLrclibQueriedWithoutDuration &&
+            isUsableLrclibDuration(m_duration)) {
+            m_lastLrclibQueriedWithoutDuration = false;
+            tryLrclib(reqId, false);
+            return;
+        }
         // Non-auto modes don't chain
         setLoading(false);
         return;
@@ -426,10 +447,20 @@ void Lyrics::chainNext(LyricsBackend justFailed, int reqId) {
         tryLrclib(reqId);
         return;
     case LyricsBackend::LRCLIB:
+        if (m_lastLrclibQueriedWithoutDuration && isUsableLrclibDuration(m_duration)) {
+            m_lastLrclibQueriedWithoutDuration = false;
+            tryLrclib(reqId);
+            return;
+        }
         tryNetEase(reqId);
         return;
     case LyricsBackend::NetEase:
     default:
+        if (m_lastLrclibQueriedWithoutDuration && isUsableLrclibDuration(m_duration)) {
+            m_lastLrclibQueriedWithoutDuration = false;
+            tryLrclib(reqId, false);
+            return;
+        }
         setLoading(false);
         return;
     }
@@ -474,7 +505,7 @@ void Lyrics::tryLocal(int reqId) {
     chainNext(LyricsBackend::Local, reqId);
 }
 
-void Lyrics::tryLrclib(int reqId) {
+void Lyrics::tryLrclib(int reqId, bool allowChain) {
     if (reqId != m_currentRequestId) {
         return;
     }
@@ -489,23 +520,32 @@ void Lyrics::tryLrclib(int reqId) {
         q.addQueryItem(u"album_name"_s, m_album);
     }
 
-    constexpr qreal k_maxDurationSecs = std::numeric_limits<int>::max();
-    if (m_duration > 0 && qIsFinite(m_duration) && m_duration < k_maxDurationSecs) {
+    if (isUsableLrclibDuration(m_duration)) {
+        m_lastLrclibQueriedWithoutDuration = false;
         q.addQueryItem(u"duration"_s, QString::number(qRound(m_duration)));
+    } else {
+        m_lastLrclibQueriedWithoutDuration = (m_duration <= 0.0);
     }
     url.setQuery(q);
 
     auto* reply = getJson(url, lrclibHeaders());
     trackReply(reply);
 
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, reqId] {
+    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, reqId, allowChain] {
         reply->deleteLater();
         if (reqId != m_currentRequestId) {
             return;
         }
+        const auto onMiss = [this, reqId, allowChain] {
+            if (allowChain) {
+                chainNext(LyricsBackend::LRCLIB, reqId);
+            } else {
+                setLoading(false);
+            }
+        };
         if (reply->error() != QNetworkReply::NoError) {
             qCDebug(lcLyrics) << "lrclib /get error:" << reply->errorString();
-            chainNext(LyricsBackend::LRCLIB, reqId);
+            onMiss();
             return;
         }
         const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
@@ -515,13 +555,13 @@ void Lyrics::tryLrclib(int reqId) {
 
         if (synced.isEmpty()) {
             qCDebug(lcLyrics) << "lrclib: no syncedLyrics for" << m_artist << "-" << m_title;
-            chainNext(LyricsBackend::LRCLIB, reqId);
+            onMiss();
             return;
         }
 
         const auto lines = parseLrc(synced);
         if (lines.isEmpty()) {
-            chainNext(LyricsBackend::LRCLIB, reqId);
+            onMiss();
             return;
         }
 
@@ -580,78 +620,6 @@ void Lyrics::tryNetEase(int reqId) {
         }
 
         fetchNetEaseLyricsById(QString::number(bestId), reqId);
-    });
-}
-
-void Lyrics::searchLrclibCandidates(int reqId) {
-    QUrl url(u"https://lrclib.net/api/search"_s);
-    QUrlQuery q;
-    q.addQueryItem(u"track_name"_s, m_title);
-    q.addQueryItem(u"artist_name"_s, m_artist);
-    url.setQuery(q);
-
-    auto* reply = getJson(url, lrclibHeaders());
-    trackReply(reply);
-
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, reqId] {
-        reply->deleteLater();
-        if (reqId != m_currentRequestId) {
-            return;
-        }
-        if (reply->error() != QNetworkReply::NoError) {
-            qCDebug(lcLyrics) << "lrclib /search error:" << reply->errorString();
-            return;
-        }
-        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        const QJsonArray arr = doc.array();
-
-        QList<LyricCandidate> add;
-        add.reserve(arr.size());
-        for (const auto& v : arr) {
-            const QJsonObject o = v.toObject();
-            if (o.value(u"syncedLyrics"_s).isNull() && o.value(u"plainLyrics"_s).isNull()) {
-                continue;
-            }
-            add.append(
-                LyricCandidate(LyricsBackend::LRCLIB, QString::number(static_cast<qint64>(o.value(u"id"_s).toDouble())),
-                    o.value(u"trackName"_s).toString(), o.value(u"artistName"_s).toString(),
-                    o.value(u"albumName"_s).toString(), o.value(u"duration"_s).toDouble()));
-        }
-        appendCandidates(add);
-    });
-}
-
-void Lyrics::searchNetEaseCandidates(int reqId) {
-    auto* reply = searchNetEase();
-    trackReply(reply);
-
-    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply, reqId] {
-        reply->deleteLater();
-        if (reqId != m_currentRequestId) {
-            return;
-        }
-        if (reply->error() != QNetworkReply::NoError) {
-            qCDebug(lcLyrics) << "netease candidates error:" << reply->errorString();
-            return;
-        }
-        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-        const QJsonArray songs = doc.object().value(u"result"_s).toObject().value(u"songs"_s).toArray();
-
-        QList<LyricCandidate> add;
-        add.reserve(songs.size());
-        for (const auto& v : songs) {
-            const QJsonObject s = v.toObject();
-            QStringList artistNames;
-            const QJsonArray artists = s.value(u"artists"_s).toArray();
-            artistNames.reserve(artists.size());
-            for (const auto& a : artists) {
-                artistNames.append(a.toObject().value(u"name"_s).toString());
-            }
-            add.append(LyricCandidate(LyricsBackend::NetEase,
-                QString::number(static_cast<qint64>(s.value(u"id"_s).toDouble())), s.value(u"name"_s).toString(),
-                artistNames.join(u", "_s)));
-        }
-        appendCandidates(add);
     });
 }
 
@@ -867,24 +835,14 @@ LyricsBackend Lyrics::backendFromKey(const QString& key) {
 }
 
 const QString& Lyrics::stateDir() {
-    static const QString k_dir = [] {
-        QString state = qEnvironmentVariable("XDG_STATE_HOME");
-        if (state.isEmpty()) {
-            state = QDir::homePath() + u"/.local/state"_s;
-        }
-        return state + u"/caelestia/lyrics"_s;
-    }();
+    static const QString k_dir =
+        QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + u"/caelestia/lyrics"_s;
     return k_dir;
 }
 
 const QString& Lyrics::cacheDir() {
-    static const QString k_dir = [] {
-        QString cache = qEnvironmentVariable("XDG_CACHE_HOME");
-        if (cache.isEmpty()) {
-            cache = QDir::homePath() + u"/.cache"_s;
-        }
-        return cache + u"/caelestia/lyrics"_s;
-    }();
+    static const QString k_dir =
+        QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + u"/caelestia/lyrics"_s;
     return k_dir;
 }
 

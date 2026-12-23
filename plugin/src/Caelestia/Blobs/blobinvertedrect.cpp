@@ -1,7 +1,12 @@
 #include "blobinvertedrect.hpp"
 
+#include <qquickwindow.h>
 #include <qsggeometry.h>
 #include <qsgnode.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
 
 #include "blobgroup.hpp"
 #include "blobmaterial.hpp"
@@ -46,6 +51,29 @@ void setFrameIndices(quint16* idx) {
 
 } // namespace
 
+float BlobInvertedRect::frameInset(float pad) const {
+    // The frame can only blend with a panel within the smoothing distance.
+    constexpr float k_fringe = 2.0f;
+    const float full = std::min(pad * 2.0f, pad + std::max(0.0f, m_cachedInvertedRadius) + k_fringe);
+    if (m_cachedHasAnySink || m_cachedInvertedRadius > 0 || (window() && window()->effectiveDevicePixelRatio() < 1))
+        return full;
+
+    // Panels outside the inner edge have full proximity on the facing axis.
+    const float reach = BlobRectData::blendReach(pad, 1.0f);
+    float inset = k_fringe;
+    for (const auto& r : m_cachedRects) {
+        if (!r.undeformed())
+            return full;
+        const float gapX = std::abs(r.cx - m_cachedInvertedInner[0]) - m_cachedInvertedInner[2] - r.hw;
+        const float gapY = std::abs(r.cy - m_cachedInvertedInner[1]) - m_cachedInvertedInner[3] - r.hh;
+        const float gap = std::max(gapX, gapY);
+        if (gap < 0)
+            return full;
+        inset = std::max(inset, k_fringe + reach - gap);
+    }
+    return std::min(inset, full);
+}
+
 QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) {
     Q_UNUSED(data);
 
@@ -54,11 +82,7 @@ QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData
         return nullptr;
     }
 
-    const auto pad = static_cast<float>(m_group->smoothing());
-
-    // Compute inner hole boundary in local coords
-    // Inset past the inner border edge by 2x smoothing to cover the blend zone
-    const float inset = pad * 2.0f;
+    const float inset = frameInset(static_cast<float>(m_group->smoothing()));
     const float holeLeft = static_cast<float>(m_borderLeft) + inset;
     const float holeTop = static_cast<float>(m_borderTop) + inset;
     const float holeRight = static_cast<float>(width() - m_borderRight) - inset;
@@ -107,6 +131,12 @@ QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData
     // Update vertex positions and texture coordinates
     auto* v = node->geometry()->vertexDataAsTexturedPoint2D();
 
+    // Local origin is always (0, 0). The outer size and hole determine all eight vertices.
+    const std::array bounds{ x1, y1, holeLeft, holeTop, holeRight, holeBot };
+    if (!needsRebuild && bounds == std::array{ v[2].x, v[2].y, v[4].x, v[4].y, v[6].x, v[6].y }) {
+        updateMaterial(node);
+        return node;
+    }
     // Outer corners
     v[0].set(x0, y0, 0.0f, 0.0f);
     v[1].set(x1, y0, 1.0f, 0.0f);

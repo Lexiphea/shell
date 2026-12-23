@@ -1,0 +1,103 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import Caelestia.Config
+import Caelestia.I18n
+import qs.modules.nexus.common
+
+PageBase {
+    id: root
+
+    title: Tr.tr("Lock screen")
+
+    ColumnLayout {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        width: root.cappedWidth
+        spacing: Tokens.spacing.extraSmall / 2
+
+        SectionHeader {
+            first: true
+            text: Tr.tr("General")
+        }
+
+        ToggleRow {
+            first: true
+            text: Tr.tr("Recolour logo")
+            subtext: Tr.tr("Tint the system logo with the colour scheme")
+            checked: GlobalConfig.lock.recolourLogo
+            onToggled: GlobalConfig.lock.recolourLogo = checked
+        }
+
+        ToggleRow {
+            text: Tr.tr("Hide notifications")
+            subtext: Tr.tr("Keep notifications hidden until unlocked")
+            checked: GlobalConfig.lock.hideNotifs
+            onToggled: GlobalConfig.lock.hideNotifs = checked
+        }
+
+        ToggleRow {
+            last: true
+            text: Tr.tr("Power controls")
+            subtext: Tr.tr("Show power buttons when hovering the system stats")
+            checked: GlobalConfig.lock.enableSessionControls
+            onToggled: GlobalConfig.lock.enableSessionControls = checked
+        }
+
+        SectionHeader {
+            text: Tr.tr("Fingerprint")
+        }
+
+        ToggleRow {
+            first: true
+            last: !GlobalConfig.lock.enableFprint
+            text: Tr.tr("Fingerprint unlock")
+            checked: GlobalConfig.lock.enableFprint
+            onToggled: GlobalConfig.lock.enableFprint = checked
+        }
+
+        StepperRow {
+            visible: GlobalConfig.lock.enableFprint
+            last: true
+            label: Tr.tr("Attempts")
+            subtext: Tr.tr("Failed scans before a password is required")
+            value: GlobalConfig.lock.maxFprintTries
+            from: 1
+            to: 10
+            onMoved: v => GlobalConfig.lock.maxFprintTries = v
+        }
+
+        SectionHeader {
+            text: Tr.tr("Face")
+        }
+
+        ToggleRow {
+            first: true
+            last: !GlobalConfig.lock.enableFaceAuth
+            text: Tr.tr("Face unlock")
+            subtext: Tr.tr("Press Enter with an empty password to scan")
+            checked: GlobalConfig.lock.enableFaceAuth
+            onToggled: GlobalConfig.lock.enableFaceAuth = checked
+        }
+
+        ToggleRow {
+            visible: GlobalConfig.lock.enableFaceAuth
+            text: Tr.tr("Scan on wake")
+            subtext: Tr.tr("Start a face scan when the screen wakes")
+            checked: GlobalConfig.lock.triggerFaceAuthOnWake
+            onToggled: GlobalConfig.lock.triggerFaceAuthOnWake = checked
+        }
+
+        StepperRow {
+            visible: GlobalConfig.lock.enableFaceAuth
+            last: true
+            label: Tr.tr("Attempts")
+            subtext: Tr.tr("Failed scans before a password is required")
+            value: GlobalConfig.lock.maxFaceAuthTries
+            from: 1
+            to: 10
+            onMoved: v => GlobalConfig.lock.maxFaceAuthTries = v
+        }
+    }
+}

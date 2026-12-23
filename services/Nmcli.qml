@@ -10,7 +10,6 @@ Singleton {
     id: root
 
     property var wirelessInterfaces: []
-    property var ethernetInterfaces: []
     property bool wifiEnabled: true
     readonly property bool scanning: rescanProc.running
     readonly property list<AccessPoint> networks: []
@@ -19,9 +18,8 @@ Singleton {
     property list<string> savedConnectionSsids: []
     // Map of saved Wi-Fi SSID (lowercased) -> security type
     property var savedConnectionSecurity: ({})
-
-    property var wifiConnectionQueue: []
-    property int currentSsidQueryIndex: 0
+    readonly property var savedProfileKeys: new Set([...savedConnectionSsids, ...savedConnections].map(s => s.toLowerCase().trim()))
+    property int refCount // Pages showing device details, which are only refreshed on network changes while shown
     property var pendingConnection: null
     property var wirelessDeviceDetails: null
     property var ethernetDeviceDetails: null
@@ -45,23 +43,33 @@ Singleton {
         return ["Secrets", "No secrets provided", "802-11-wireless-security.psk", "password", "802.11"].some(s => error.includes(s));
     }
 
+    // Splits a line of nmcli's terse output into its fields, where nmcli escapes ':' and '\' with a backslash
+    function splitTerse(line: string): list<string> {
+        const fields = [""];
+        for (let i = 0; i < line.length; i++) {
+            if (line[i] === "\\" && i + 1 < line.length)
+                fields[fields.length - 1] += line[++i];
+            else if (line[i] === ":")
+                fields.push("");
+            else
+                fields[fields.length - 1] += line[i];
+        }
+        return fields;
+    }
+
     function parseNetworkOutput(output: string): list<var> {
         if (!output || output.length === 0) {
             return [];
         }
 
-        const PLACEHOLDER = "STRINGWHICHHOPEFULLYWONTBEUSED";
-        const rep = new RegExp("\\\\:", "g");
-        const rep2 = new RegExp(PLACEHOLDER, "g");
-
         const allNetworks = output.trim().split("\n").filter(line => line && line.length > 0).map(n => {
-            const net = n.replace(rep, PLACEHOLDER).split(":");
+            const net = splitTerse(n);
             return {
                 active: net[0] === "yes",
                 strength: parseInt(net[1] || "0", 10) || 0,
                 frequency: parseInt(net[2] || "0", 10) || 0,
-                ssid: (net[3]?.replace(rep2, ":") ?? "").trim(),
-                bssid: (net[4]?.replace(rep2, ":") ?? "").trim(),
+                ssid: (net[3] ?? "").trim(),
+                bssid: (net[4] ?? "").trim(),
                 security: (net[5] ?? "").trim()
             };
         }).filter(n => n.ssid && n.ssid.length > 0);
@@ -106,7 +114,7 @@ Singleton {
             return [];
         }
 
-        return output.trim().split("\n").map(line => line.split(":")).filter(parts => parts.length >= 2 && parts[1] === filterType).map(parts => ({
+        return output.trim().split("\n").map(line => splitTerse(line)).filter(parts => parts.length >= 2 && parts[1] === filterType).map(parts => ({
                     device: parts[0] || "",
                     type: parts[1],
                     state: parts[2] || "",
@@ -153,31 +161,20 @@ Singleton {
         });
     }
 
-    function getEthernetInterfaces(callback: var): void {
-        getDeviceStatus(output => applyEthernetStatus(output, callback));
+    function getEthernetInterfaces(): void {
+        getDeviceStatus(output => applyEthernetStatus(output));
     }
 
     function applyEthernetStatus(output: string, callback: var): void {
         const interfaces = parseDeviceStatusOutput(output, "ethernet");
         const applyInterfaces = filtered => {
-            const devices = filtered.map(iface => ({
+            syncEthernetDevices(filtered.map(iface => ({
                         interface: iface.device,
-                        type: iface.type,
                         state: iface.state,
                         connection: iface.connection,
-                        connected: isConnectedState(iface.state),
-                        ipAddress: "",
-                        gateway: "",
-                        dns: [],
-                        subnet: "",
-                        macAddress: "",
-                        speed: ""
-                    }));
-
-            root.ethernetInterfaces = filtered;
-            syncEthernetDevices(devices);
-            if (callback)
-                callback(filtered);
+                        connected: isConnectedState(iface.state)
+                    })));
+            callback?.();
         };
 
         if (interfaces.length === 0) {
@@ -237,67 +234,25 @@ Singleton {
         }
     }
 
-    function connectEthernet(connectionName: string, interfaceName: string, callback: var): void {
-        if (connectionName && connectionName.length > 0) {
-            executeCommand(["connection", "up", connectionName], result => {
-                if (result.success) {
-                    delay(() => {
-                        getEthernetInterfaces(() => {});
-                        if (interfaceName && interfaceName.length > 0) {
-                            delay(() => {
-                                getEthernetDeviceDetails(interfaceName, () => {});
-                            }, 1000);
-                        }
-                    }, 500);
-                }
-                if (callback)
-                    callback(result);
-            });
-        } else if (interfaceName && interfaceName.length > 0) {
-            executeCommand(["device", "connect", interfaceName], result => {
-                if (result.success) {
-                    delay(() => {
-                        getEthernetInterfaces(() => {});
-                        delay(() => {
-                            getEthernetDeviceDetails(interfaceName, () => {});
-                        }, 1000);
-                    }, 500);
-                }
-                if (callback)
-                    callback(result);
-            });
-        } else {
-            if (callback)
-                callback({
-                    success: false,
-                    output: "",
-                    error: "No connection name or interface specified",
-                    exitCode: -1
-                });
-        }
+    function connectEthernet(connectionName: string, interfaceName: string): void {
+        // A disconnected device has no connection to bring up, so connect the device itself
+        executeCommand(connectionName ? ["connection", "up", connectionName] : ["device", "connect", interfaceName], result => {
+            if (!result.success)
+                return;
+            delay(() => {
+                getEthernetInterfaces();
+                if (interfaceName)
+                    delay(() => getEthernetDeviceDetails(interfaceName), 1000);
+            }, 500);
+        });
     }
 
-    function disconnectEthernet(connectionName: string, callback: var): void {
-        if (!connectionName || connectionName.length === 0) {
-            if (callback)
-                callback({
-                    success: false,
-                    output: "",
-                    error: "No connection name specified",
-                    exitCode: -1
-                });
-            return;
-        }
-
+    function disconnectEthernet(connectionName: string): void {
         executeCommand(["connection", "down", connectionName], result => {
             if (result.success) {
                 root.ethernetDeviceDetails = null;
-                delay(() => {
-                    getEthernetInterfaces(() => {});
-                }, 500);
+                delay(() => getEthernetInterfaces(), 500);
             }
-            if (callback)
-                callback(result);
         });
     }
 
@@ -359,13 +314,13 @@ Singleton {
 
             executeCommand(cmd, result => {
                 if (result.success) {
-                    loadSavedConnections(() => {});
+                    loadSavedConnections();
                     activateConnection(ssid, callback);
                 } else {
                     const hasDuplicateWarning = result.error && (result.error.includes("another connection with the name") || result.error.includes("Reference the connection by its uuid"));
 
                     if (hasDuplicateWarning || (result.exitCode > 0 && result.exitCode < 10)) {
-                        loadSavedConnections(() => {});
+                        loadSavedConnections();
                         activateConnection(ssid, callback);
                     } else {
                         console.warn(lc, "Connection profile creation failed, trying fallback...");
@@ -403,102 +358,67 @@ Singleton {
         });
     }
 
-    function loadSavedConnections(callback: var): void {
-        executeCommand(["-t", "-f", "NAME,TYPE", "connection", "show"], result => {
+    function loadSavedConnections(): void {
+        executeCommand(["-t", "-f", "UUID,TYPE,NAME", "connection", "show"], result => {
             if (!result.success) {
                 root.savedConnections = [];
                 root.savedConnectionSsids = [];
                 root.savedConnectionSecurity = {};
-                if (callback)
-                    callback([]);
                 return;
             }
 
-            parseConnectionList(result.output, callback);
+            const names = [];
+            const wifiUuids = [];
+            for (const line of result.output.trim().split("\n")) {
+                const parts = splitTerse(line);
+                if (parts.length < 3)
+                    continue;
+
+                names.push(parts[2]);
+                if (parts[1] === "802-11-wireless")
+                    wifiUuids.push(parts[0]);
+            }
+
+            if (wifiUuids.length === 0) {
+                applySavedConnections(names, "");
+                return;
+            }
+
+            // One call for all Wi-Fi profiles, which nmcli separates with blank lines
+            executeCommand(["-t", "-f", "802-11-wireless.ssid,802-11-wireless-security.key-mgmt", "connection", "show", ...wifiUuids], details => applySavedConnections(names, details.output));
         });
     }
 
-    function parseConnectionList(output: string, callback: var): void {
-        const lines = output.trim().split("\n").filter(line => line.length > 0);
-        const wifiConnections = [];
-        const connections = [];
-
-        for (const line of lines) {
-            const parts = line.split(":");
-            if (parts.length >= 2) {
-                const name = parts[0];
-                const type = parts[1];
-                connections.push(name);
-
-                if (type === "802-11-wireless") {
-                    wifiConnections.push(name);
-                }
-            }
-        }
-
-        root.savedConnections = connections;
-
-        root.savedConnectionSecurity = {};
-
-        if (wifiConnections.length > 0) {
-            root.wifiConnectionQueue = wifiConnections;
-            root.currentSsidQueryIndex = 0;
-            root.savedConnectionSsids = [];
-            queryNextSsid(callback);
-        } else {
-            root.savedConnectionSsids = [];
-            root.wifiConnectionQueue = [];
-            if (callback)
-                callback(root.savedConnectionSsids);
-        }
-    }
-
-    function queryNextSsid(callback: var): void {
-        if (root.currentSsidQueryIndex < root.wifiConnectionQueue.length) {
-            const connectionName = root.wifiConnectionQueue[root.currentSsidQueryIndex];
-            root.currentSsidQueryIndex++;
-
-            executeCommand(["-t", "-f", `802-11-wireless.ssid,802-11-wireless-security.key-mgmt`, "connection", "show", connectionName], result => {
-                if (result.success) {
-                    processSsidOutput(result.output);
-                }
-                queryNextSsid(callback);
-            });
-        } else {
-            root.wifiConnectionQueue = [];
-            root.currentSsidQueryIndex = 0;
-            if (callback)
-                callback(root.savedConnectionSsids);
-        }
-    }
-
-    function processSsidOutput(output: string): void {
+    function applySavedConnections(names: list<string>, wifiDetails: string): void {
         const ssidPrefix = "802-11-wireless.ssid:";
-        const keyMgmtPrefix = `802-11-wireless-security.key-mgmt:`;
+        const keyMgmtPrefix = "802-11-wireless-security.key-mgmt:";
 
-        let ssid = "";
-        let keyMgmt = "";
-        for (const line of output.trim().split("\n")) {
-            if (line.startsWith(ssidPrefix))
-                ssid = line.substring(ssidPrefix.length).trim();
-            else if (line.startsWith(keyMgmtPrefix))
-                keyMgmt = line.substring(keyMgmtPrefix.length).trim();
+        const ssids = [];
+        const seen = new Set();
+        const security = {};
+        for (const block of wifiDetails.split("\n\n")) {
+            let ssid = "";
+            let keyMgmt = "";
+            for (const line of block.trim().split("\n")) {
+                if (line.startsWith(ssidPrefix))
+                    ssid = line.substring(ssidPrefix.length).trim();
+                else if (line.startsWith(keyMgmtPrefix))
+                    keyMgmt = line.substring(keyMgmtPrefix.length).trim();
+            }
+
+            if (!ssid)
+                continue;
+
+            const ssidLower = ssid.toLowerCase();
+            if (!seen.has(ssidLower)) {
+                seen.add(ssidLower);
+                ssids.push(ssid);
+            }
+            security[ssidLower] = keyMgmt;
         }
 
-        if (!ssid || ssid.length === 0)
-            return;
-
-        const ssidLower = ssid.toLowerCase();
-
-        const exists = root.savedConnectionSsids.some(s => s && s.toLowerCase() === ssidLower);
-        if (!exists) {
-            const newList = root.savedConnectionSsids.slice();
-            newList.push(ssid);
-            root.savedConnectionSsids = newList;
-        }
-
-        const security = Object.assign({}, root.savedConnectionSecurity);
-        security[ssidLower] = keyMgmt;
+        root.savedConnections = names;
+        root.savedConnectionSsids = ssids;
         root.savedConnectionSecurity = security;
     }
 
@@ -543,32 +463,13 @@ Singleton {
             }
         }
 
-        const hasSsid = root.savedConnectionSsids.some(savedSsid => savedSsid && savedSsid.toLowerCase().trim() === ssidLower);
-
-        if (hasSsid) {
-            return true;
-        }
-
-        const hasConnectionName = root.savedConnections.some(connName => connName && connName.toLowerCase().trim() === ssidLower);
-
-        return hasConnectionName;
+        return root.savedProfileKeys.has(ssidLower);
     }
 
     // Adds and connects to an SSID by name. When hidden is true the profile is
     // created with 802-11-wireless.hidden=yes so NetworkManager actively probes
     // for it.
     function addHiddenNetwork(ssid: string, password: string, security: string, hidden: bool, callback: var): void {
-        if (!ssid || ssid.length === 0) {
-            if (callback)
-                callback({
-                    success: false,
-                    output: "",
-                    error: "No SSID specified",
-                    exitCode: -1
-                });
-            return;
-        }
-
         const isSecure = security && security !== "none";
 
         // Remove any stale profile with the same name first so we don't collide.
@@ -581,13 +482,13 @@ Singleton {
 
             executeCommand(cmd, result => {
                 if (result.success) {
-                    loadSavedConnections(() => {});
+                    loadSavedConnections();
                     activateConnection(ssid, callback);
                 } else {
                     const hasDuplicateWarning = result.error && (result.error.includes("another connection with the name") || result.error.includes("Reference the connection by its uuid"));
 
                     if (hasDuplicateWarning) {
-                        loadSavedConnections(() => {});
+                        loadSavedConnections();
                         activateConnection(ssid, callback);
                     } else if (callback) {
                         callback(result);
@@ -603,18 +504,7 @@ Singleton {
     // NetworkManager ask for the password on the next manual connect instead of
     // silently reusing the stored one (psk-flags 2 = "not saved, always ask");
     // turning it back ON restores psk-flags 0 so the next password is saved.
-    function setAutoconnect(connectionName: string, enabled: bool, callback: var): void {
-        if (!connectionName || connectionName.length === 0) {
-            if (callback)
-                callback({
-                    success: false,
-                    output: "",
-                    error: "No connection specified",
-                    exitCode: -1
-                });
-            return;
-        }
-
+    function setAutoconnect(connectionName: string, enabled: bool): void {
         let cmd = ["connection", "modify", connectionName, "connection.autoconnect", enabled ? "yes" : "no"];
 
         if (enabled) {
@@ -627,40 +517,17 @@ Singleton {
         executeCommand(cmd, result => {
             // For open networks the security fields don't exist; nmcli then
             // errors. Retry with just the autoconnect change so it still works.
-            if (!result.success && result.error && (result.error.includes("802-11-wireless-security") || result.error.includes("is not a valid property") || result.error.includes("Error: invalid"))) {
-                executeCommand(["connection", "modify", connectionName, "connection.autoconnect", enabled ? "yes" : "no"], retryResult => {
-                    if (callback)
-                        callback(retryResult);
-                });
-                return;
-            }
-            if (callback)
-                callback(result);
+            if (!result.success && result.error && (result.error.includes("802-11-wireless-security") || result.error.includes("is not a valid property") || result.error.includes("Error: invalid")))
+                executeCommand(["connection", "modify", connectionName, "connection.autoconnect", enabled ? "yes" : "no"]);
         });
     }
 
-    function forgetNetwork(ssid: string, callback: var): void {
-        if (!ssid || ssid.length === 0) {
-            if (callback)
-                callback({
-                    success: false,
-                    output: "",
-                    error: "No SSID specified",
-                    exitCode: -1
-                });
-            return;
-        }
-
+    function forgetNetwork(ssid: string): void {
         const connectionName = root.savedConnections.find(conn => conn && conn.toLowerCase().trim() === ssid.toLowerCase().trim()) || ssid;
 
         executeCommand(["connection", "delete", connectionName], result => {
-            if (result.success) {
-                delay(() => {
-                    loadSavedConnections(() => {});
-                }, 500);
-            }
-            if (callback)
-                callback(result);
+            if (result.success)
+                delay(() => loadSavedConnections(), 500);
         });
     }
 
@@ -668,13 +535,13 @@ Singleton {
         if (active && active.ssid) {
             executeCommand(["connection", "down", active.ssid], result => {
                 if (result.success) {
-                    getNetworks(() => {});
+                    getNetworks();
                 }
             });
         } else {
             executeCommand(["device", "disconnect", "wifi"], result => {
                 if (result.success) {
-                    getNetworks(() => {});
+                    getNetworks();
                 }
             });
         }
@@ -684,38 +551,21 @@ Singleton {
         rescanProc.running = true;
     }
 
-    function enableWifi(enabled: bool, callback: var): void {
-        const cmd = enabled ? "on" : "off";
-        executeCommand(["radio", "wifi", cmd], result => {
-            if (result.success) {
-                getWifiStatus(status => {
-                    root.wifiEnabled = status;
-                    if (callback)
-                        callback(result);
-                });
-            } else {
-                if (callback)
-                    callback(result);
-            }
+    function enableWifi(enabled: bool): void {
+        executeCommand(["radio", "wifi", enabled ? "on" : "off"], result => {
+            if (result.success)
+                getWifiStatus();
         });
     }
 
-    function toggleWifi(callback: var): void {
-        const newState = !root.wifiEnabled;
-        enableWifi(newState, callback);
+    function toggleWifi(): void {
+        enableWifi(!root.wifiEnabled);
     }
 
-    function getWifiStatus(callback: var): void {
+    function getWifiStatus(): void {
         executeCommand(["radio", "wifi"], result => {
-            if (result.success) {
-                const enabled = result.output.trim() === "enabled";
-                root.wifiEnabled = enabled;
-                if (callback)
-                    callback(enabled);
-            } else {
-                if (callback)
-                    callback(root.wifiEnabled);
-            }
+            if (result.success)
+                root.wifiEnabled = result.output.trim() === "enabled";
         });
     }
 
@@ -837,63 +687,22 @@ Singleton {
         }
     }
 
-    function cidrToSubnetMask(cidr: string): string {
-        const cidrNum = parseInt(cidr, 10);
-        if (isNaN(cidrNum) || cidrNum < 0 || cidrNum > 32) {
-            return "";
-        }
+    function getWirelessDeviceDetails(): void {
+        const iface = root.wirelessInterfaces.find(i => isConnectedState(i.state));
+        if (!iface)
+            return;
 
-        const mask = (0xffffffff << (32 - cidrNum)) >>> 0;
-        const octet1 = (mask >>> 24) & 0xff;
-        const octet2 = (mask >>> 16) & 0xff;
-        const octet3 = (mask >>> 8) & 0xff;
-        const octet4 = mask & 0xff;
-
-        return `${octet1}.${octet2}.${octet3}.${octet4}`;
-    }
-
-    function getWirelessDeviceDetails(interfaceName: string, callback: var): void {
-        if (!interfaceName || interfaceName.length === 0) {
-            const activeInterface = root.wirelessInterfaces.find(iface => {
-                return isConnectedState(iface.state);
-            });
-            if (activeInterface && activeInterface.device) {
-                interfaceName = activeInterface.device;
-            } else {
-                if (callback)
-                    callback(null);
-                return;
-            }
-        }
-
-        executeCommand(["device", "show", interfaceName], result => {
-            if (!result.success || !result.output) {
-                root.wirelessDeviceDetails = null;
-                if (callback)
-                    callback(null);
-                return;
-            }
-
-            const details = parseDeviceDetails(result.output, false);
-            root.wirelessDeviceDetails = details;
-            if (callback)
-                callback(details);
+        executeCommand(["device", "show", iface.device], result => {
+            root.wirelessDeviceDetails = result.success && result.output ? parseDeviceDetails(result.output) : null;
         });
     }
 
     // Reads the IPv4 configuration (method, address, gateway, DNS, autoconnect)
     // of a connection profile for the ethernet detail page.
     function getIpv4Config(connectionName: string, callback: var): void {
-        if (!connectionName || connectionName.length === 0) {
-            if (callback)
-                callback(null);
-            return;
-        }
-
         executeCommand(["-t", "-f", "ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns,connection.autoconnect", "connection", "show", connectionName], result => {
             if (!result.success) {
-                if (callback)
-                    callback(null);
+                callback(null);
                 return;
             }
 
@@ -936,25 +745,13 @@ Singleton {
             if (cfg.method === "auto" && cfg.ignoreAutoDns)
                 cfg.method = "auto-dns";
 
-            if (callback)
-                callback(cfg);
+            callback(cfg);
         });
     }
 
     // Writes an IPv4 configuration to a connection profile and reactivates it so
     // the change takes effect immediately.
     function setIpv4Config(connectionName: string, config: var, callback: var): void {
-        if (!connectionName || connectionName.length === 0) {
-            if (callback)
-                callback({
-                    success: false,
-                    output: "",
-                    error: "No connection specified",
-                    exitCode: -1
-                });
-            return;
-        }
-
         const dnsList = (config.dns ?? "").split(",").map(d => d.trim()).filter(d => d.length > 0).join(" ");
         let cmd = ["connection", "modify", connectionName];
 
@@ -982,8 +779,7 @@ Singleton {
 
         executeCommand(cmd, result => {
             if (!result.success) {
-                if (callback)
-                    callback(result);
+                callback(result);
                 return;
             }
             // Reactivate so changes take effect immediately.
@@ -991,14 +787,11 @@ Singleton {
                 Qt.callLater(() => {
                     refreshOnConnectionChange();
                 });
-                if (callback)
-                    callback(upResult);
+                callback(upResult);
             });
         });
     }
 
-    // Reads cumulative since-boot byte counters from sysfs for an interface and
-    // returns a human-readable total via the callback.
     // Reads the negotiated link speed (Mbit/s) from sysfs and stores a
     // human-readable form in ethernetSpeed. nmcli `device show` doesn't expose
     // link speed, so sysfs is the root-free source.
@@ -1011,56 +804,29 @@ Singleton {
         speedProc.running = true;
     }
 
-    function getEthernetDataUsage(interfaceName: string, callback: var): void {
-        if (!interfaceName || interfaceName.length === 0) {
-            if (callback)
-                callback("");
-            return;
-        }
-        dataUsageProc.cb = callback;
+    // Reads cumulative since-boot byte counters from sysfs for an interface
+    // and stores a human-readable total in ethernetDataUsage.
+    function getEthernetDataUsage(interfaceName: string): void {
         dataUsageProc.command = ["sh", "-c", `cat /sys/class/net/${interfaceName}/statistics/rx_bytes /sys/class/net/${interfaceName}/statistics/tx_bytes 2>/dev/null`];
         dataUsageProc.running = true;
     }
 
-    function getEthernetDeviceDetails(interfaceName: string, callback: var): void {
-        if (!interfaceName || interfaceName.length === 0) {
-            const activeInterface = root.ethernetInterfaces.find(iface => {
-                return isConnectedState(iface.state);
-            });
-            if (activeInterface && activeInterface.device) {
-                interfaceName = activeInterface.device;
-            } else {
-                if (callback)
-                    callback(null);
-                return;
-            }
-        }
-
+    function getEthernetDeviceDetails(interfaceName: string): void {
         executeCommand(["device", "show", interfaceName], result => {
-            if (!result.success || !result.output) {
-                // Transient failure (e.g. nmcli busy during a toggle). Keep the
-                // previous details so dependent UI (gateway, IP/DNS) doesn't
-                // blink out and back.
-                if (callback)
-                    callback(root.ethernetDeviceDetails);
-                return;
-            }
-
-            const details = parseDeviceDetails(result.output, true);
-            root.ethernetDeviceDetails = details;
-            if (callback)
-                callback(details);
+            // On a transient failure (e.g. nmcli busy during a toggle), keep
+            // the previous details so dependent UI (gateway, IP/DNS) doesn't
+            // blink out and back.
+            if (result.success && result.output)
+                root.ethernetDeviceDetails = parseDeviceDetails(result.output);
         });
     }
 
-    function parseDeviceDetails(output: string, isEthernet: bool): var {
+    function parseDeviceDetails(output: string): var {
         const details = {
             ipAddress: "",
             gateway: "",
             dns: [],
-            subnet: "",
-            macAddress: "",
-            speed: ""
+            macAddress: ""
         };
 
         if (!output || output.length === 0) {
@@ -1077,13 +843,7 @@ Singleton {
                 const value = parts.slice(1).join(":").trim();
 
                 if (key.startsWith("IP4.ADDRESS")) {
-                    const ipParts = value.split("/");
-                    details.ipAddress = ipParts[0] || "";
-                    if (ipParts[1]) {
-                        details.subnet = cidrToSubnetMask(ipParts[1]);
-                    } else {
-                        details.subnet = "";
-                    }
+                    details.ipAddress = value.split("/")[0];
                 } else if (key === "IP4.GATEWAY") {
                     if (value !== "--") {
                         details.gateway = value;
@@ -1113,35 +873,29 @@ Singleton {
             const newActive = root.active;
 
             if (newActive && newActive.active) {
-                delay(() => getWirelessDeviceDetails("", null), 500);
+                if (root.refCount > 0)
+                    delay(() => getWirelessDeviceDetails(), 500);
             } else {
                 root.wirelessDeviceDetails = null;
-                root.ethernetDeviceDetails = null;
             }
 
             getDeviceStatus(output => {
                 root.wirelessInterfaces = parseDeviceStatusOutput(output, "wifi");
                 applyEthernetStatus(output, () => {
-                    if (root.activeEthernet && root.activeEthernet.connected) {
-                        delay(() => {
-                            getEthernetDeviceDetails(root.activeEthernet.iface, () => {});
-                        }, 500);
-                    }
+                    if (!root.activeEthernet)
+                        root.ethernetDeviceDetails = null;
+                    else if (root.refCount > 0)
+                        delay(() => getEthernetDeviceDetails(root.activeEthernet.iface), 500);
                 });
             });
         });
     }
 
     Component.onCompleted: {
-        getWifiStatus(() => {});
-        getNetworks(() => {});
-        loadSavedConnections(() => {});
-        getEthernetInterfaces(() => {});
-
-        delay(() => {
-            getWirelessDeviceDetails("", null);
-            getEthernetDeviceDetails("", null);
-        }, 2000);
+        getWifiStatus();
+        getNetworks();
+        loadSavedConnections();
+        getEthernetInterfaces();
     }
 
     Component {
@@ -1274,20 +1028,11 @@ Singleton {
     Process {
         id: dataUsageProc
 
-        property var cb
-
         stdout: StdioCollector {
             onStreamFinished: {
                 const nums = text.trim().split("\n").map(n => parseInt(n.trim(), 10)).filter(n => !isNaN(n));
-                if (nums.length < 2) {
-                    if (dataUsageProc.cb)
-                        dataUsageProc.cb("");
-                    return;
-                }
-                const human = Units.formatBytes(nums[0] + nums[1]);
-                root.ethernetDataUsage = human;
-                if (dataUsageProc.cb)
-                    dataUsageProc.cb(human);
+                if (nums.length >= 2)
+                    root.ethernetDataUsage = Units.formatBytes(nums[0] + nums[1]);
             }
         }
     }
@@ -1449,15 +1194,8 @@ Singleton {
     component EthernetDevice: QtObject {
         required property var lastIpcObject
         readonly property string iface: lastIpcObject.interface
-        readonly property string type: lastIpcObject.type
         readonly property string state: lastIpcObject.state
         readonly property string connection: lastIpcObject.connection
         readonly property bool connected: lastIpcObject.connected
-        readonly property string ipAddress: lastIpcObject.ipAddress ?? ""
-        readonly property string gateway: lastIpcObject.gateway ?? ""
-        readonly property var dns: lastIpcObject.dns ?? []
-        readonly property string subnet: lastIpcObject.subnet ?? ""
-        readonly property string macAddress: lastIpcObject.macAddress ?? ""
-        readonly property string speed: lastIpcObject.speed ?? ""
     }
 }

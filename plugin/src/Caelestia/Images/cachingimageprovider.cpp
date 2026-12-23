@@ -6,9 +6,12 @@
 #include <qloggingcategory.h>
 #include <qmutex.h>
 #include <qpainter.h>
+#include <qquickwindow.h>
 #include <qthreadpool.h>
+#include <qtimer.h>
 
 #include <memory>
+#include <stop_token>
 #include <utility>
 
 #include "util/video.hpp"
@@ -47,12 +50,54 @@ QThreadPool& decodePool() {
 
 using FillMode = CachingImageProvider::FillMode;
 
-DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode);
+DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode, const std::stop_token& stop = {});
+
+// Windows with the same source and size share this factory. Keep the pixels through
+// the first frame so another window doesn't have to decode on its render thread.
+class CachingTextureFactory final : public QQuickTextureFactory {
+public:
+    CachingTextureFactory(const QImage& image, std::function<QImage()> redecode)
+        : m_image(image)
+        , m_size(image.size())
+        , m_redecode(std::move(redecode)) {}
+
+    [[nodiscard]] QSGTexture* createTexture(QQuickWindow* window) const override {
+        QImage image;
+        {
+            const QMutexLocker locker(&m_mutex);
+            image = m_image;
+            if (!m_uploaded) {
+                m_uploaded = true;
+                QTimer::singleShot(16, this, [this] {
+                    const QMutexLocker guard(&m_mutex);
+                    // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage) m_image is a value member, not a pointer
+                    m_image = {};
+                });
+            }
+        }
+        if (image.isNull())
+            image = m_redecode();
+        return window->createTextureFromImage(image, QQuickWindow::TextureCanUseAtlas);
+    }
+
+    [[nodiscard]] QSize textureSize() const override { return m_size; }
+
+    [[nodiscard]] int textureByteCount() const override { return m_size.width() * m_size.height() * 4; }
+
+private:
+    mutable QMutex m_mutex;
+    mutable bool m_uploaded = false;
+    mutable QImage m_image;
+    const QSize m_size;
+    const std::function<QImage()> m_redecode;
+};
 
 class CachingImageResponse final : public QQuickImageResponse {
 public:
     CachingImageResponse(const QString& id, const QSize& requestedSize, FillMode fillMode);
     ~CachingImageResponse() override;
+
+    void cancel() override { m_link->stop.request_stop(); }
 
     [[nodiscard]] QQuickTextureFactory* textureFactory() const override;
 
@@ -62,18 +107,25 @@ private:
     // The engine deletes responses it no longer needs (on reload or shutdown) even while their decode is running, so
     // the decode job only reaches the response through this link, which the response clears when it is destroyed
     struct Link {
+        std::stop_source stop;
         QMutex mutex;
         CachingImageResponse* response = nullptr;
     };
 
     std::shared_ptr<Link> m_link = std::make_shared<Link>();
     DecodeResult m_result;
+    std::function<QImage()> m_redecode;
 };
 
-CachingImageResponse::CachingImageResponse(const QString& id, const QSize& requestedSize, FillMode fillMode) {
+CachingImageResponse::CachingImageResponse(const QString& id, const QSize& requestedSize, FillMode fillMode)
+    : m_redecode([=] {
+        return decode(id, requestedSize, fillMode).image;
+    }) {
     m_link->response = this;
     decodePool().start([link = m_link, id, requestedSize, fillMode] {
-        DecodeResult result = decode(id, requestedSize, fillMode);
+        // Skip queued requests superseded by a new search. Qt still needs the finished signal.
+        DecodeResult result =
+            link->stop.stop_requested() ? DecodeResult{} : decode(id, requestedSize, fillMode, link->stop.get_token());
 
         const QMutexLocker locker(&link->mutex);
         if (auto* const response = link->response) {
@@ -90,19 +142,21 @@ CachingImageResponse::CachingImageResponse(const QString& id, const QSize& reque
 }
 
 CachingImageResponse::~CachingImageResponse() {
+    m_link->stop.request_stop();
     const QMutexLocker locker(&m_link->mutex);
     m_link->response = nullptr;
 }
 
 QQuickTextureFactory* CachingImageResponse::textureFactory() const {
-    return QQuickTextureFactory::textureFactoryForImage(m_result.image);
+    return m_result.image.isNull() ? nullptr : new CachingTextureFactory(m_result.image, m_redecode);
 }
 
 QString CachingImageResponse::errorString() const {
     return m_result.error;
 }
 
-DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode) {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fillMode, const std::stop_token& stop) {
     DecodeResult result;
     QString path = QString::fromUtf8(id.toUtf8().percentDecoded());
     if (!path.startsWith(u'/'))
@@ -122,8 +176,8 @@ DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fill
     // If both dimensions are missing, return the original directly
     if (needsW && needsH) {
         qCDebug(lcCProv).noquote() << "Given source size is invalid, returning original:" << path;
-        result = decodeImage(path, std::identity());
-        if (result.image.isNull())
+        result = decodeImage(path, {}, Qt::IgnoreAspectRatio, stop);
+        if (result.image.isNull() && !stop.stop_requested())
             qCWarning(lcCProv).noquote() << result.error;
         return result;
     }
@@ -171,9 +225,9 @@ DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fill
         break;
     }
 
-    result = decodeImage(path, [&](QSize source) {
-        return source.scaled(size, scaleMode);
-    });
+    result = decodeImage(path, size, scaleMode, stop);
+    if (stop.stop_requested())
+        return {};
     if (result.image.isNull()) {
         qCWarning(lcCProv).noquote() << result.error;
         return result;
@@ -181,14 +235,20 @@ DecodeResult decode(const QString& id, const QSize& requestedSize, FillMode fill
 
     // Crop or pad to the requested size
     if (result.image.size() != size) {
-        QImage canvas(size, QImage::Format_ARGB32_Premultiplied);
-        canvas.fill(Qt::transparent);
+        if (result.image.width() >= size.width() && result.image.height() >= size.height()) {
+            result.image = result.image.copy((result.image.width() - size.width()) / 2,
+                (result.image.height() - size.height()) / 2, size.width(), size.height());
+        } else {
+            QImage canvas(size, QImage::Format_ARGB32_Premultiplied);
+            canvas.fill(Qt::transparent);
 
-        QPainter painter(&canvas);
-        painter.drawImage(
-            (size.width() - result.image.width()) / 2, (size.height() - result.image.height()) / 2, result.image);
-        painter.end();
-        result.image = std::move(canvas);
+            QPainter painter(&canvas);
+            painter.setCompositionMode(QPainter::CompositionMode_Source);
+            painter.drawImage(
+                (size.width() - result.image.width()) / 2, (size.height() - result.image.height()) / 2, result.image);
+            painter.end();
+            result.image = std::move(canvas);
+        }
     }
 
     ImageCacher::instance()->schedule(cachePath, result.image);

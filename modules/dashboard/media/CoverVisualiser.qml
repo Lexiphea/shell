@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
-import Quickshell
 import M3Shapes
 import Caelestia
 import Caelestia.Config
@@ -20,50 +19,52 @@ Item {
     readonly property real maxMagnitude: (implicitWidth - cover.implicitWidth) / 2 - spacing
 
     ServiceRef {
-        service: Audio.cava
+        service: root.visible ? Audio.cava : null
     }
 
+    // All bars are one path, so a change is one property update and one triangulation instead of one per bar
     Shape {
         anchors.fill: parent
         asynchronous: true
         preferredRendererType: Shape.CurveRenderer
-        data: bars.instances
-    }
-
-    Variants {
-        id: bars
-
-        model: Array.from({
-            length: GlobalConfig.services.visualiserBars
-        }, (_, i) => i)
 
         ShapePath {
-            id: bar
+            id: bars
 
-            required property int modelData
-            readonly property real value: Math.max(1e-2, Math.min(1, Audio.cava.values[modelData]))
-
-            readonly property real angle: modelData * 2 * Math.PI / GlobalConfig.services.visualiserBars
-            readonly property real dist: shapeEdgeDist + value * root.maxMagnitude
-            readonly property real shapeEdgeDist: {
-                CUtils.dependency(cover.shape.rotation); // Update when shape rotation changes
-                const sDist = cover.shape.distanceAtAngle(modelData * 360 / GlobalConfig.services.visualiserBars + 90);
-                return sDist + root.spacing + strokeWidth / 2;
+            // Whole degrees, so the bars aren't recomputed every frame the cover spins without new audio
+            readonly property int coverRotation: Math.round(cover.shape.rotation)
+            readonly property list<real> edgeDists: {
+                CUtils.dependency(coverRotation);
+                const count = GlobalConfig.services.visualiserBars;
+                const dists = [];
+                for (let i = 0; i < count; i++)
+                    dists.push(cover.shape.distanceAtAngle(i * 360 / count + 90) + root.spacing + bars.strokeWidth / 2);
+                return dists;
             }
-            readonly property real cos: Math.cos(angle)
-            readonly property real sin: Math.sin(angle)
 
-            asynchronous: true
             capStyle: root.Tokens.rounding.scale === 0 ? ShapePath.SquareCap : ShapePath.RoundCap
             strokeWidth: 360 / GlobalConfig.services.visualiserBars - root.Tokens.spacing.small / 4
             strokeColor: Colours.palette.m3primary
+            fillColor: "transparent"
 
-            startX: root.centerX + shapeEdgeDist * cos
-            startY: root.centerY + shapeEdgeDist * sin
-
-            PathLine {
-                x: root.centerX + bar.dist * bar.cos
-                y: root.centerY + bar.dist * bar.sin
+            PathMultiline {
+                paths: {
+                    // The wallpaper visualiser can keep the shared audio feed running.
+                    if (!root.visible)
+                        return [];
+                    const values = Audio.cava.values;
+                    const count = bars.edgeDists.length;
+                    const lines = [];
+                    for (let i = 0; i < count; i++) {
+                        const angle = i * 2 * Math.PI / count;
+                        const cos = Math.cos(angle);
+                        const sin = Math.sin(angle);
+                        const start = bars.edgeDists[i];
+                        const end = start + Math.max(1e-2, Math.min(1, values[i])) * root.maxMagnitude;
+                        lines.push([Qt.point(root.centerX + start * cos, root.centerY + start * sin), Qt.point(root.centerX + end * cos, root.centerY + end * sin)]);
+                    }
+                    return lines;
+                }
             }
 
             Behavior on strokeColor {

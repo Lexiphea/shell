@@ -46,8 +46,8 @@ Item {
     }
 
     readonly property bool ready: (view.currentItem as Loader)?.status === Loader.Ready
-    readonly property real nonAnimWidth: view.implicitWidth + viewWrapper.anchors.margins * 2
-    readonly property real nonAnimHeight: tabs.implicitHeight + tabs.anchors.topMargin + view.implicitHeight + viewWrapper.anchors.margins * 2
+    readonly property real nonAnimWidth: dashboardTabs.length > 0 ? view.implicitWidth + viewWrapper.anchors.margins * 2 : 0
+    readonly property real nonAnimHeight: dashboardTabs.length > 0 ? tabs.implicitHeight + tabs.anchors.topMargin + view.implicitHeight + viewWrapper.anchors.margins * 2 : 0
 
     implicitWidth: nonAnimWidth
     implicitHeight: nonAnimHeight
@@ -77,11 +77,13 @@ Item {
 
         radius: Tokens.rounding.large
         color: "transparent"
+        // Only neighbouring tabs need the rounded corners, and they are only in view while sliding
+        masked: view.moving || view.contentX !== view.currentItem?.x
 
         Flickable {
             id: view
 
-            readonly property int currentIndex: root.screenState.dashboardTab
+            readonly property int currentIndex: Math.min(root.screenState.dashboardTab, repeater.count - 1)
             readonly property Item currentItem: {
                 // Trigger update when delegates are added or removed
                 row.children; // qmllint disable confusing-expression-statement
@@ -131,6 +133,11 @@ Item {
 
                     model: ScriptModel {
                         values: root.dashboardTabs
+                    }
+
+                    onCountChanged: {
+                        if (root.screenState.dashboardTab >= count)
+                            root.screenState.dashboardTab = Math.max(0, count - 1);
                     }
 
                     delegate: Loader {

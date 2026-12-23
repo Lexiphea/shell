@@ -40,7 +40,7 @@ Item {
         id: wrapper
 
         anchors.fill: parent
-        layer.enabled: Config.background.visualiser.blur // Only the blur mask needs the bars as a texture
+        layer.enabled: root.opacity > 0 && Config.background.visualiser.blur // Only the blur mask needs the bars as a texture
 
         Loader {
             asynchronous: true

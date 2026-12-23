@@ -75,15 +75,12 @@ Singleton {
     }
 
     function reloadHyprRules(): void {
-        let rule, trEnabled;
-        if (Hypr.usingLua) {
-            rule = `eval hl.layer_rule({ match = { namespace = "caelestia-drawers" }, %1 = %2 })`;
-            trEnabled = transparency.enabled;
-        } else {
-            rule = "keyword layerrule %1 %2, match:namespace caelestia-drawers";
-            trEnabled = transparency.enabled ? 1 : 0;
-        }
-        Hypr.extras.batchMessage([rule.arg("blur").arg(trEnabled), rule.arg("ignore_alpha").arg(Math.max(0, transparency.base - 0.03))]);
+        // The launcher has a surface of its own over a fullscreen window
+        for (const namespace of ["caelestia-drawers", "caelestia-launcher"])
+            Hypr.setLayerRules(namespace, {
+                blur: transparency.enabled,
+                ignore_alpha: Math.max(0, transparency.base - 0.03)
+            });
     }
 
     function requestReloadHyprRules(): void {
@@ -119,7 +116,7 @@ Singleton {
     ImageAnalyser {
         id: analyser
 
-        source: Wallpapers.current
+        source: root.transparency.enabled ? Wallpapers.current : ""
     }
 
     Timer {

@@ -15,7 +15,7 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
-    readonly property BluetoothDevice device: nState.selectedBtDevice
+    required property BluetoothDevice device
     readonly property bool connected: device?.state === BluetoothDeviceState.Connected
     readonly property bool loading: device?.state === BluetoothDeviceState.Connecting || device?.state === BluetoothDeviceState.Disconnecting
 

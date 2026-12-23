@@ -1,10 +1,13 @@
 #include "blobshape.hpp"
 
+#include <qquickwindow.h>
 #include <qsggeometry.h>
 #include <qsgnode.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <numbers>
 
 #include "blobgroup.hpp"
 #include "blobinvertedrect.hpp"
@@ -153,11 +156,6 @@ bool BlobShape::isExcluded(const BlobShape* other) const {
     return false;
 }
 
-bool BlobShape::isCornerExcluded(const BlobShape* other) const {
-    Q_UNUSED(other);
-    return false;
-}
-
 void BlobShape::cornerRadii(float out[4]) const {
     const auto maxR = static_cast<float>(std::min(width(), height())) * 0.5f;
     const auto r = std::min(static_cast<float>(m_radius), maxR);
@@ -195,7 +193,8 @@ void BlobShape::updatePolish() {
     collectNearbyRects(pad, rectShapes);
     computeExcludeMasks(rectShapes);
     cacheInvertedRect(pad);
-    applyCornerFill(pad, rectShapes);
+    precomputeBorderData(pad);
+    applyCornerFill(pad);
 }
 
 QRectF BlobShape::localPaddedRect(float pad) const {
@@ -291,20 +290,17 @@ void BlobShape::collectNearbyRects(float pad, RectShapes& rectShapes) {
 }
 
 void BlobShape::computeExcludeMasks(const RectShapes& rectShapes) {
-    // Bit j in entry i is set iff rect i excludes rect j or rect j excludes rect i.
-    // The shader uses this to avoid smin between excluded pairs.
+    // collectNearbyRects starts with empty masks. Each pair sets both bits.
     const auto cachedCount = m_cachedRects.size();
     for (qsizetype i = 0; i < cachedCount; ++i) {
-        quint32 mask = 0;
         const BlobShape* si = rectShapes[i];
-        for (qsizetype j = 0; j < cachedCount; ++j) {
-            if (j == i)
-                continue;
+        for (qsizetype j = i + 1; j < cachedCount; ++j) {
             const BlobShape* sj = rectShapes[j];
-            if (si->isExcluded(sj) || sj->isExcluded(si))
-                mask |= (1u << static_cast<quint32>(j));
+            if (si->isExcluded(sj) || sj->isExcluded(si)) {
+                m_cachedRects[i].excludeMask |= 1u << static_cast<quint32>(j);
+                m_cachedRects[j].excludeMask |= 1u << static_cast<quint32>(i);
+            }
         }
-        m_cachedRects[i].excludeMask = mask;
     }
 }
 
@@ -317,7 +313,9 @@ bool BlobShape::isNearInvertedBorder(const QRectF& inner, qreal margin) const {
 
 void BlobShape::cacheInvertedRect(float pad) {
     m_cachedHasInverted = false;
+    m_cachedHasAnySink = false;
     m_cachedInvertedRadius = 0;
+    m_cachedKFrame = 1.0f;
     memset(m_cachedInvertedOuter, 0, sizeof(m_cachedInvertedOuter));
     memset(m_cachedInvertedInner, 0, sizeof(m_cachedInvertedInner));
 
@@ -346,11 +344,53 @@ void BlobShape::cacheInvertedRect(float pad) {
     toCentreHalf(inner, m_cachedInvertedInner);
 }
 
-void BlobShape::accumulateNeighbourFill(qsizetype index, const RectShapes& rectShapes, const float cornerX[4],
-    const float cornerY[4], float smoothFactor, float factors[4]) const {
+void BlobShape::precomputeBorderData(float smoothFactor) {
+    m_cachedHasAnySink = false;
+    m_cachedKFrame = 1.0f;
+    if (!m_cachedHasInverted)
+        return;
+
+    const float innerTop = m_cachedInvertedInner[1] - m_cachedInvertedInner[3];
+    const float innerBot = m_cachedInvertedInner[1] + m_cachedInvertedInner[3];
+    const float innerLeft = m_cachedInvertedInner[0] - m_cachedInvertedInner[2];
+    const float innerRight = m_cachedInvertedInner[0] + m_cachedInvertedInner[2];
+    const float outerTop = m_cachedInvertedOuter[1] - m_cachedInvertedOuter[3];
+    const float outerBot = m_cachedInvertedOuter[1] + m_cachedInvertedOuter[3];
+    const float outerLeft = m_cachedInvertedOuter[0] - m_cachedInvertedOuter[2];
+    const float outerRight = m_cachedInvertedOuter[0] + m_cachedInvertedOuter[2];
+    const float minThick =
+        std::min({ innerTop - outerTop, outerBot - innerBot, innerLeft - outerLeft, outerRight - innerRight });
+    m_cachedKFrame = std::clamp(std::min(smoothFactor, minThick - 1.0f), 1.0f, smoothFactor);
+    constexpr float k_sqrt2 = std::numbers::sqrt2_v<float>;
+    const float preOff = smoothFactor * (2.0f - k_sqrt2) * 0.5f;
+
+    for (auto& r : m_cachedRects) {
+        const float distY0 = (r.cy + r.screenHalfY) - innerTop;
+        const float distY1 = innerBot - (r.cy - r.screenHalfY);
+        const float distX0 = (r.cx + r.screenHalfX) - innerLeft;
+        const float distX1 = innerRight - (r.cx - r.screenHalfX);
+
+        r.yProx = 1.0f - std::min(cpuSmoothstep(0.0f, smoothFactor, distY0), cpuSmoothstep(0.0f, smoothFactor, distY1));
+        r.xProx = 1.0f - std::min(cpuSmoothstep(0.0f, smoothFactor, distX0), cpuSmoothstep(0.0f, smoothFactor, distX1));
+
+        const float topPen = std::clamp(innerTop - (r.cy + r.screenHalfY) - preOff, 0.0f, innerTop - outerTop);
+        const float botPen = std::clamp((r.cy - r.screenHalfY) - innerBot - preOff, 0.0f, outerBot - innerBot);
+        const float leftPen = std::clamp(innerLeft - (r.cx + r.screenHalfX) - preOff, 0.0f, innerLeft - outerLeft);
+        const float rightPen = std::clamp((r.cx - r.screenHalfX) - innerRight - preOff, 0.0f, outerRight - innerRight);
+
+        if (std::max({ topPen, botPen, leftPen, rightPen }) > 0.0f) {
+            r.hasSink = 1.0f;
+            m_cachedHasAnySink = true;
+        } else {
+            r.hasSink = 0.0f;
+        }
+    }
+}
+
+void BlobShape::accumulateNeighbourFill(
+    qsizetype index, const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const {
     const auto rectCount = m_cachedRects.size();
     const quint32 excludeMask = m_cachedRects[index].excludeMask;
-    const BlobShape* si = rectShapes[index];
 
     for (qsizetype j = 0; j < rectCount; ++j) {
         if (j == index)
@@ -358,13 +398,15 @@ void BlobShape::accumulateNeighbourFill(qsizetype index, const RectShapes& rectS
         if (excludeMask & (1u << static_cast<quint32>(j)))
             continue;
 
-        const BlobShape* sj = rectShapes[j];
-        if (si->isCornerExcluded(sj) || sj->isCornerExcluded(si))
+        const auto& rj = m_cachedRects[j];
+        // The frame sees every panel. Skip all four distances if neither
+        // edge on one axis can put a corner within the smoothing range.
+        const float dx = std::min(std::abs(cornerX[0] - rj.cx), std::abs(cornerX[2] - rj.cx)) - rj.hw;
+        const float dy = std::min(std::abs(cornerY[0] - rj.cy), std::abs(cornerY[2] - rj.cy)) - rj.hh;
+        if (dx >= smoothFactor || dy >= smoothFactor)
             continue;
 
-        // Square each corner only near rj's edge; keep full radius far outside AND
-        // deep inside rj (buried, so it can't crease the visible junction).
-        const auto& rj = m_cachedRects[j];
+        // Only square corners near the edge. Buried corners retain their radius.
         for (int k = 0; k < 4; ++k) {
             const float sd = cpuSdBox(cornerX[k], cornerY[k], rj.cx, rj.cy, rj.hw, rj.hh);
             factors[k] = std::min(factors[k], cornerFillFactor(sd, smoothFactor));
@@ -385,7 +427,7 @@ void BlobShape::accumulateInvertedFill(
     }
 }
 
-void BlobShape::applyCornerFill(float smoothFactor, const RectShapes& rectShapes) {
+void BlobShape::applyCornerFill(float smoothFactor) {
     // Pre-computes effective per-corner radii (moves O(N^2) work from GPU to CPU)
     constexpr float k_minR = 2.0f;
     const bool cornerFill = m_group->cornerFill();
@@ -398,7 +440,7 @@ void BlobShape::applyCornerFill(float smoothFactor, const RectShapes& rectShapes
 
         float factors[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         if (cornerFill) {
-            accumulateNeighbourFill(i, rectShapes, cornerX, cornerY, smoothFactor, factors);
+            accumulateNeighbourFill(i, cornerX, cornerY, smoothFactor, factors);
             if (m_cachedHasInverted)
                 accumulateInvertedFill(cornerX, cornerY, smoothFactor, factors);
         }
@@ -414,7 +456,7 @@ void BlobShape::applyCornerFill(float smoothFactor, const RectShapes& rectShapes
 QSGNode* BlobShape::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) {
     Q_UNUSED(data);
 
-    if (!m_group) {
+    if (!m_group || (!isInvertedRect() && m_cachedMyIndex < 0)) {
         delete oldNode;
         return nullptr;
     }
@@ -443,10 +485,31 @@ QSGNode* BlobShape::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data)
     const float x1 = x0 + static_cast<float>(m_localPaddedRect.width());
     const float y1 = y0 + static_cast<float>(m_localPaddedRect.height());
 
-    v[0].set(x0, y0, 0.0f, 0.0f);
-    v[1].set(x1, y0, 1.0f, 0.0f);
-    v[2].set(x0, y1, 0.0f, 1.0f);
-    v[3].set(x1, y1, 1.0f, 1.0f);
+    // Trim only the draw quad. Neighbour searches and shader coordinates
+    // still use the original bounds. Keep a pixel for rounding at the edge.
+    float dx = 0;
+    float dy = 0;
+    if (m_cachedMyIndex >= 0 && m_cachedHasInverted) {
+        const auto& r = m_cachedRects.at(m_cachedMyIndex);
+        if ((r.xProx > 0 || r.yProx > 0) && r.undeformed() &&
+            (!window() || window()->effectiveDevicePixelRatio() >= 1)) {
+            const auto pad = static_cast<float>(m_group->smoothing());
+            dx = std::max(0.0f, pad - BlobRectData::blendReach(pad, r.xProx) - 1.0f);
+            dy = std::max(0.0f, pad - BlobRectData::blendReach(pad, r.yProx) - 1.0f);
+        }
+    }
+    const float u = dx > 0 ? dx / (x1 - x0) : 0;
+    const float t = dy > 0 ? dy / (y1 - y0) : 0;
+    // Reuse only an exact match. Translation still changes the shader coordinates.
+    const std::array quad{ x0 + dx, y0 + dy, x1 - dx, y1 - dy, u, t };
+    if (oldNode && quad == std::array{ v[0].x, v[0].y, v[3].x, v[3].y, v[0].tx, v[0].ty }) {
+        updateMaterial(node);
+        return node;
+    }
+    v[0].set(x0 + dx, y0 + dy, u, t);
+    v[1].set(x1 - dx, y0 + dy, 1 - u, t);
+    v[2].set(x0 + dx, y1 - dy, u, 1 - t);
+    v[3].set(x1 - dx, y1 - dy, 1 - u, 1 - t);
 
     node->markDirty(QSGNode::DirtyGeometry);
 
@@ -464,8 +527,12 @@ void BlobShape::updateMaterial(QSGGeometryNode* node) const {
     material->m_smoothFactor = static_cast<float>(m_group->smoothing());
     material->m_myIndex = m_cachedMyIndex;
     material->m_color = m_group->color();
-    material->m_hasInverted = m_cachedHasInverted ? 1 : 0;
+    material->m_replaceUnderneath = m_group->replaceUnderneath();
+    material->m_hasInverted = 0;
+    if (m_cachedHasInverted)
+        material->m_hasInverted = m_cachedHasAnySink ? 2 : 1;
     material->m_invertedRadius = m_cachedInvertedRadius;
+    material->m_kFrame = m_cachedKFrame;
     memcpy(material->m_invertedOuter, m_cachedInvertedOuter, sizeof(m_cachedInvertedOuter));
     memcpy(material->m_invertedInner, m_cachedInvertedInner, sizeof(m_cachedInvertedInner));
 

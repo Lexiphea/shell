@@ -3,10 +3,42 @@ pragma ComponentBehavior: Bound
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.components.controls
 import qs.modules.nexus.common
 
 PageBase {
     id: root
+
+    readonly property bool textDisplay: Config.bar.workspaces.displayType === BarWorkspaceDisplay.Text
+    readonly property list<MenuItem> displayItems: [
+        MenuItem {
+            text: Tr.trCtx("Shapes", "workspace display")
+            value: BarWorkspaceDisplay.Shapes
+        },
+        MenuItem {
+            text: Tr.trCtx("Text", "workspace display")
+            value: BarWorkspaceDisplay.Text
+        },
+        MenuItem {
+            text: Tr.trCtx("Icons", "workspace display")
+            value: BarWorkspaceDisplay.Icons
+        }
+    ]
+
+    readonly property list<MenuItem> capitalisationItems: [
+        MenuItem {
+            text: Tr.trCtx("As named", "workspace capitalisation")
+            value: BarWorkspaceCapitalisation.Preserve
+        },
+        MenuItem {
+            text: Tr.trCtx("Uppercase", "workspace capitalisation")
+            value: BarWorkspaceCapitalisation.Upper
+        },
+        MenuItem {
+            text: Tr.trCtx("Lowercase", "workspace capitalisation")
+            value: BarWorkspaceCapitalisation.Lower
+        }
+    ]
 
     title: Tr.tr("Workspaces")
     isSubPage: true
@@ -17,6 +49,11 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
+        SectionHeader {
+            first: true
+            text: Tr.tr("General")
+        }
+
         StepperRow {
             first: true
             // TRANSLATORS: the number of workspaces shown on the bar
@@ -25,7 +62,6 @@ PageBase {
             value: Config.bar.workspaces.shown
             from: 1
             to: 20
-            stepSize: 1
             onMoved: v => GlobalConfig.bar.workspaces.shown = v
         }
 
@@ -79,10 +115,72 @@ PageBase {
             // TRANSLATORS: maximum number of window icons shown per workspace
             label: Tr.trCtx("Max window icons", "bar workspaces")
             value: Config.bar.workspaces.maxWindowIcons
-            from: 0
             to: 20
-            stepSize: 1
             onMoved: v => GlobalConfig.bar.workspaces.maxWindowIcons = v
+        }
+
+        SectionHeader {
+            text: Tr.tr("Display")
+        }
+
+        NavRow {
+            first: true
+            icon: "interests"
+            text: Tr.tr("Icon rules")
+            subtext: Tr.tr("Icons for workspaces, special workspaces and windows")
+            onClicked: root.nState.openSubPage("iconRules")
+        }
+
+        SelectRow {
+            label: Tr.tr("Workspaces")
+            subtext: Tr.tr("How each workspace is drawn")
+            menuItems: root.displayItems
+            active: root.displayItems.find(i => i.value === Config.bar.workspaces.displayType)
+            onSelected: item => GlobalConfig.bar.workspaces.displayType = item.value
+        }
+
+        SelectRow {
+            last: !root.textDisplay
+            label: Tr.tr("Special workspaces")
+            subtext: Tr.tr("How scratchpads and other special workspaces are drawn")
+            menuItems: root.displayItems
+            active: root.displayItems.find(i => i.value === Config.bar.workspaces.specialDisplayType)
+            onSelected: item => GlobalConfig.bar.workspaces.specialDisplayType = item.value
+        }
+
+        // Labels only apply to the text display; empty labels fall back to the workspace name
+        TextFieldRow {
+            visible: root.textDisplay
+            label: Tr.tr("Label")
+            supportingText: Tr.tr("Shown for every workspace; leave empty to show its name")
+            value: GlobalConfig.bar.workspaces.label
+            onEdited: text => GlobalConfig.bar.workspaces.label = text
+        }
+
+        TextFieldRow {
+            visible: root.textDisplay
+            label: Tr.tr("Occupied label")
+            supportingText: Tr.tr("Shown for workspaces with windows")
+            value: GlobalConfig.bar.workspaces.occupiedLabel
+            onEdited: text => GlobalConfig.bar.workspaces.occupiedLabel = text
+        }
+
+        TextFieldRow {
+            visible: root.textDisplay
+            label: Tr.tr("Active label")
+            supportingText: Tr.tr("Shown for the focused workspace")
+            value: GlobalConfig.bar.workspaces.activeLabel
+            onEdited: text => GlobalConfig.bar.workspaces.activeLabel = text
+        }
+
+        SelectRow {
+            visible: root.textDisplay
+            last: true
+            label: Tr.tr("Name capitalisation")
+            subtext: Tr.tr("Applies when a workspace shows its name")
+            menuItems: root.capitalisationItems
+            active: root.capitalisationItems.find(i => i.value === Config.bar.workspaces.capitalisation)
+            onSelected: item => GlobalConfig.bar.workspaces.capitalisation = item.value
         }
     }
 }

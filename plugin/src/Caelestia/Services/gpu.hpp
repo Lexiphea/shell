@@ -3,7 +3,6 @@
 #include <qprocess.h>
 #include <qqmlintegration.h>
 #include <qstringlist.h>
-#include <qthreadpool.h>
 
 #include "config/enums.hpp"
 #include "tickingservice.hpp"
@@ -25,6 +24,7 @@ class Gpu : public TickingService {
 
 public:
     explicit Gpu(QObject* parent = nullptr);
+    ~Gpu() override;
 
     [[nodiscard]] GpuType type() const;
     [[nodiscard]] QString name() const;
@@ -55,8 +55,8 @@ private:
     void finishNameSource(int index, int generation, QString name);
 
     void readGenericUsage();
-    void readNvidiaUsage();
-    void closeNvml();
+    void startNvidiaStream();
+    void stopNvidiaStream();
     void readGpuTemperature();
     void resetUsage();
 
@@ -86,8 +86,9 @@ private:
 
     // Bumped per resolution so callbacks from a superseded probe are dropped
     int m_generation = 0;
-    QThreadPool m_nvmlThread;
-    bool m_nvidiaQuerying = false;
+    // The running nvidia-smi sampling loop, while an NVIDIA GPU's stats are in use
+    QProcess* m_nvidiaStream = nullptr;
+    bool m_nvidiaStreamUnavailable = false;
 };
 
 } // namespace caelestia::shell::services

@@ -19,6 +19,22 @@ Singleton {
             g: "genericName",
             k: "keywords"
         })
+    property var _iconPreloadOwners: ({})
+    property int _iconPreloadGen: 0
+
+    function isIconPreloadOwner(size: int, owner: var): bool {
+        void _iconPreloadGen;
+        if (!_iconPreloadOwners[size])
+            _iconPreloadOwners[size] = owner;
+        return _iconPreloadOwners[size] === owner;
+    }
+
+    function releaseIconPreloadOwner(size: int, owner: var): void {
+        if (_iconPreloadOwners[size] === owner) {
+            delete _iconPreloadOwners[size];
+            _iconPreloadGen++;
+        }
+    }
 
     function launch(entry: DesktopEntry): void {
         appDb.registerLaunch(entry.id);

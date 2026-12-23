@@ -60,6 +60,8 @@ PageBase {
                 spacing: Tokens.spacing.small
 
                 AnimatedLogo {
+                    // Only the window can be unfocused, the popout has no keyboard focus while open
+                    paused: root.nState.isWindow && !Window.active
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredWidth: implicitWidth
                     Layout.preferredHeight: implicitHeight

@@ -48,7 +48,8 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
 
-        active: root.shouldBeActive || root.visible
+        // Preloaded while the monitor has focus so the animation starts immediately
+        active: Config.dashboard.enabled && (root.screenState.preload || root.visible)
 
         sourceComponent: Content {
             screenState: root.screenState

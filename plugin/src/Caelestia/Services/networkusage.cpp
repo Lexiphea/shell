@@ -107,6 +107,14 @@ void NetworkUsage::tick() {
     const qreal elapsed = static_cast<qreal>(m_timer.restart()) / 1000.0;
     const quint64 rxDelta = totalRx >= m_prevRx ? totalRx - m_prevRx : 0;
     const quint64 txDelta = totalTx >= m_prevTx ? totalTx - m_prevTx : 0;
+    m_prevRx = totalRx;
+    m_prevTx = totalTx;
+
+    // A full, flat graph looks identical after another zero. Pushing would restart the dashboard's
+    // slide animation for the whole next second. Keep sampling so the first new transfer is timed normally.
+    if (rxDelta == 0 && txDelta == 0 && m_downloadBuffer->count() == m_downloadBuffer->capacity() &&
+        qIsNull(m_downloadBuffer->maximum()) && qIsNull(m_uploadBuffer->maximum()))
+        return;
 
     m_downloadTotal += static_cast<qreal>(rxDelta);
     m_uploadTotal += static_cast<qreal>(txDelta);
@@ -116,12 +124,10 @@ void NetworkUsage::tick() {
         m_downloadSpeed = static_cast<qreal>(rxDelta) / elapsed;
         m_uploadSpeed = static_cast<qreal>(txDelta) / elapsed;
 
-        m_downloadBuffer->push(m_downloadSpeed);
+        // The download signal drives both lines and reads the upload maximum.
         m_uploadBuffer->push(m_uploadSpeed);
+        m_downloadBuffer->push(m_downloadSpeed);
     }
-
-    m_prevRx = totalRx;
-    m_prevTx = totalTx;
 
     emit changed();
 }

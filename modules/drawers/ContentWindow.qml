@@ -11,9 +11,14 @@ import qs.components
 import qs.components.containers
 import qs.services
 import qs.modules.bar
+import qs.modules.focusglow
+import qs.modules.launcher as Launcher
 
 StyledWindow {
     id: root
+
+    // The screen this window was made for: `screen` moves to a remaining screen when this one is removed
+    required property ShellScreen modelData
 
     readonly property alias bar: bar
     readonly property alias interactionWrapper: interactions
@@ -93,7 +98,7 @@ StyledWindow {
         active: {
             const s = root.screenState;
             const conf = root.contentItem.Config;
-            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
+            if (panels.launcher.shouldBeActive || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
                 return true;
             if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
                 return true;
@@ -103,12 +108,25 @@ StyledWindow {
         }
         windows: [root]
         onCleared: {
-            root.screenState.launcher = false;
+            // Over a fullscreen window the launcher has a surface and a grab of its own
+            if (panels.launcher.available)
+                root.screenState.launcher = false;
             root.screenState.session = false;
             root.screenState.sidebar = false;
             root.screenState.dashboard = false;
             panels.popouts.hasCurrent = false;
             bar.closeTray();
+        }
+    }
+
+    // Under everything else here, so the shell always draws over the glow
+    Loader {
+        anchors.fill: parent
+        z: -1
+        active: Config.focusGlow.enabled
+
+        sourceComponent: FocusGlowLayer {
+            modelData: root.modelData
         }
     }
 
@@ -139,6 +157,7 @@ StyledWindow {
 
             color: root.surfaceColour
             smoothing: root.contentItem.Config.border.smoothing
+            replaceUnderneath: true
         }
 
         BlobInvertedRect {
@@ -247,12 +266,28 @@ StyledWindow {
             bar: bar
             borderThickness: root.borderThickness
 
+            // A separate layer cannot follow the drawer's transforms or stack between overlapping panels.
+            osd.allowSeparateSurface: {
+                if (!root.screenState.osd || !root.visible || ShellState.locked)
+                    return false;
+                if (root.hasFullscreen || root.fsTransitionProg !== 0 || root.hasSpecialWorkspace)
+                    return false;
+                if (root.devicePixelRatio !== 1 || root.borderThickness !== 0)
+                    return false;
+                if (panels.dashboard.visible || panels.launcher.visible || panels.notifications.visible || panels.popoutsWrapper.visible || panels.utilities.visible)
+                    return false;
+
+                const m = osdBg.rawDeformMatrix;
+                return m.m11 === 1 && m.m22 === 1 && m.m12 === 0;
+            }
+
             utilities.horizontalStretch: (sidebarBg.rawDeformMatrix.m11 - 1) / 2 + 1
             utilities.deformMatrix: utilsBg.rawDeformMatrix
 
             dashboard.transform: Matrix4x4 {
                 matrix: dashBg.deformMatrix
             }
+            launcher.available: !root.hasFullscreen
             launcher.transform: Matrix4x4 {
                 matrix: launcherBg.deformMatrix
             }
@@ -290,26 +325,33 @@ StyledWindow {
         }
     }
 
-    ShellState.ComponentRef {
+    Launcher.FullscreenWindow {
         screen: root.screen
+        screenState: root.screenState
+        panels: panels
+        fullscreen: root.hasFullscreen
+    }
+
+    ShellState.ComponentRef {
+        screen: root.modelData
         slot: "rootWindow"
         component: root
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "interactionWrapper"
         component: interactions
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "bar"
         component: bar
     }
 
     ShellState.ComponentRef {
-        screen: root.screen
+        screen: root.modelData
         slot: "panels"
         component: panels
     }

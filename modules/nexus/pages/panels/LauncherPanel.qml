@@ -50,7 +50,6 @@ PageBase {
             value: Config.launcher.maxShown
             from: 1
             to: 20
-            stepSize: 1
             onMoved: v => GlobalConfig.launcher.maxShown = v
         }
 
@@ -59,7 +58,6 @@ PageBase {
             value: Config.launcher.maxWallpapers
             from: 1
             to: 30
-            stepSize: 1
             onMoved: v => GlobalConfig.launcher.maxWallpapers = v
         }
 
@@ -68,7 +66,6 @@ PageBase {
             label: Tr.tr("Drag threshold")
             subtext: Tr.tr("Pixels dragged before the launcher opens")
             value: Config.launcher.dragThreshold
-            from: 0
             to: 200
             stepSize: 5
             onMoved: v => GlobalConfig.launcher.dragThreshold = v
@@ -88,11 +85,61 @@ PageBase {
         }
 
         ToggleRow {
-            last: true
             text: Tr.tr("Enable dangerous actions")
             subtext: Tr.tr("Allow actions that shut down or log out")
             checked: GlobalConfig.launcher.enableDangerousActions
             onToggled: GlobalConfig.launcher.enableDangerousActions = checked
+        }
+
+        TextFieldRow {
+            last: true
+            label: Tr.tr("Field search prefix")
+            icon: "manage_search"
+            // TRANSLATORS: %1 is the prefix, e.g. @; the c and t after it are literal letters, leave them
+            supportingText: Tr.tr("Add a letter to search one field, e.g. %1c for categories or %1t for terminal apps").arg(GlobalConfig.launcher.specialPrefix)
+            value: GlobalConfig.launcher.specialPrefix
+            onEdited: text => {
+                if (text.trim())
+                    GlobalConfig.launcher.specialPrefix = text.trim();
+            }
+        }
+
+        SectionHeader {
+            text: Tr.tr("Actions")
+        }
+
+        ListEditor {
+            function labelFor(item: var): string {
+                return item.name ? Tr.trMarked(item.name) : Tr.trCtx("Unnamed", "launcher action with no name");
+            }
+
+            function toggledFor(item: var): bool {
+                return item.enabled;
+            }
+
+            first: true
+            values: GlobalConfig.launcher.actions.values
+            onItemMoved: (from, to) => GlobalConfig.launcher.actions.move(from, to)
+            onItemRemoved: index => GlobalConfig.launcher.actions.remove(index)
+            onItemToggled: (index, checked) => GlobalConfig.launcher.actions.at(index).enabled = checked
+            onItemClicked: index => root.nState.openSubPage("launcherAction", {
+                    index
+                })
+        }
+
+        RowButton {
+            last: true
+            icon: "add"
+            text: Tr.tr("Add action")
+            onClicked: {
+                GlobalConfig.launcher.actions.insert({
+                    name: Tr.mark("New action"),
+                    icon: "bolt"
+                });
+                root.nState.openSubPage("launcherAction", {
+                    index: GlobalConfig.launcher.actions.values.length - 1
+                });
+            }
         }
     }
 }

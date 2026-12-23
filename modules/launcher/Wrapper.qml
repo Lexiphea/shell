@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Caelestia
 import Caelestia.Config
 import qs.components
 import qs.modules.launcher.services
@@ -14,7 +13,11 @@ Item {
     required property ScreenState screenState
     required property var panels
 
-    readonly property bool shouldBeActive: screenState.launcher && Config.launcher.enabled
+    // A screen has a launcher per surface, and only the available one opens
+    property bool available: true
+    property bool preload: screenState.preload
+
+    readonly property bool shouldBeActive: available && screenState.launcher && Config.launcher.enabled
 
     readonly property real maxHeight: {
         let max = screen.height - Config.border.thickness * 2 + Tokens.padding.extraLarge;
@@ -26,10 +29,11 @@ Item {
     property real offsetScale: shouldBeActive ? 0 : 1
 
     onShouldBeActiveChanged: {
-        if (shouldBeActive)
+        if (shouldBeActive) {
             implicitHeight = Qt.binding(() => content.implicitHeight);
-        else
+        } else {
             implicitHeight = implicitHeight; // Break binding during close anim
+        }
     }
 
     visible: offsetScale < 1
@@ -38,7 +42,7 @@ Item {
     implicitWidth: content.implicitWidth || 630 // Hard coded fallback for first open
     opacity: 1 - offsetScale
 
-    Component.onCompleted: Qt.callLater(() => [Apps, Soulver]) // Load apps and the calculator on init
+    Component.onCompleted: Qt.callLater(() => Apps) // Load apps on init
 
     Behavior on offsetScale {
         Anim {}
@@ -51,8 +55,8 @@ Item {
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
 
-        // Kept alive between opens so the launcher doesn't rebuild every time it is shown
-        active: Config.launcher.enabled
+        // Preloaded once the monitor has had focus so the animation starts immediately
+        active: Config.launcher.enabled && (root.preload || root.visible)
 
         sourceComponent: Content {
             screenState: root.screenState

@@ -21,7 +21,7 @@ ColumnLayout {
     spacing: Tokens.spacing.extraSmall
 
     Timer {
-        running: Players.active?.isPlaying ?? false
+        running: root.visible && (Players.active?.isPlaying ?? false)
         interval: GlobalConfig.dashboard.mediaUpdateInterval
         triggeredOnStart: true
         repeat: true
@@ -31,6 +31,7 @@ ColumnLayout {
     StyledText {
         Layout.fillWidth: true
         text: Players.active?.trackTitle ?? ""
+        maximumLineCount: 1 // titles can contain newlines (e.g. tweet text), which defeat elide
         font: Tokens.font.title.large
         elide: Text.ElideRight
         animate: true
@@ -83,7 +84,7 @@ ColumnLayout {
             value: Players.active ? Players.active.position / (Players.active.length || 1) : 0
             enabled: (Players.active?.canSeek ?? false) && !root.hasUnknownLength
             wavy: true
-            animateWave: Players.active?.isPlaying ?? false
+            animateWave: root.visible && (Players.active?.isPlaying ?? false)
             waveFrequency: 5
             waveDuration: 2000
             interactionOnMove: false

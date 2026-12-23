@@ -7,12 +7,16 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.controls
+import qs.components.misc
 import qs.services
-import qs.modules.nexus
 import qs.modules.nexus.common
 
 ColumnLayout {
     id: root
+
+    readonly property Ref nmcliRef: Ref {
+        service: Nmcli
+    }
 
     required property NexusState nState
     required property int cappedWidth
@@ -26,10 +30,10 @@ ColumnLayout {
         triggeredOnStart: true
         interval: 5000
         onTriggered: {
-            Nmcli.getEthernetInterfaces(() => {});
+            Nmcli.getEthernetInterfaces();
             if (Nmcli.activeEthernet) {
-                Nmcli.getEthernetDeviceDetails(Nmcli.activeEthernet.iface, () => {});
-                Nmcli.getEthernetDataUsage(Nmcli.activeEthernet.iface, () => {});
+                Nmcli.getEthernetDeviceDetails(Nmcli.activeEthernet.iface);
+                Nmcli.getEthernetDataUsage(Nmcli.activeEthernet.iface);
                 Nmcli.getEthernetSpeed(Nmcli.activeEthernet.iface);
             }
         }
@@ -102,10 +106,9 @@ ColumnLayout {
 
             // Tap opens the detail page for this interface.
             StateLayer {
-                onClicked: {
-                    root.nState.selectedEthernetInterface = ethRow.modelData.iface;
-                    root.nState.openSubPage(1);
-                }
+                onClicked: root.nState.openSubPage("ethernet", {
+                    ifaceName: ethRow.modelData.iface
+                })
             }
 
             RowLayout {

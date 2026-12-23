@@ -17,6 +17,10 @@ target_link_libraries(caelestia-core PUBLIC caelestia-util)
 # Bake the shell version in so CUtils can expose it without spawning a process
 target_compile_definitions(caelestia-core PRIVATE CAELESTIA_VERSION="${VERSION}")
 
+# Where extras installs the caelestia-soulver helper, for when CAELESTIA_LIB_DIR isn't set
+cmake_path(ABSOLUTE_PATH INSTALL_LIBDIR BASE_DIRECTORY "${CMAKE_INSTALL_PREFIX}" OUTPUT_VARIABLE CAELESTIA_LIBDIR)
+target_compile_definitions(caelestia-core PRIVATE CAELESTIA_LIBDIR="${CAELESTIA_LIBDIR}")
+
 # Node macros expand to Q_OBJECT, automoc can't see it otherwise
 list(APPEND CMAKE_AUTOMOC_MACRO_NAMES
     SETTINGS_NODE SETTINGS_NODE_NO_CTOR SETTINGS_LIST_TYPE SETTINGS_SINGLETON_DECL
@@ -32,4 +36,5 @@ add_subdirectory(Models)
 add_subdirectory(Services)
 add_subdirectory(Blobs)
 add_subdirectory(Images)
+add_subdirectory(Video)
 add_subdirectory(I18n)

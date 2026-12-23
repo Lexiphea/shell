@@ -4,7 +4,6 @@ import QtQuick
 import Quickshell
 import Caelestia
 import Caelestia.Config
-import Caelestia.Services
 import qs.components
 import qs.components.controls
 import qs.services
@@ -68,7 +67,8 @@ Column {
             playing: visible
             asynchronous: true
             speed: Config.general.sessionGifSpeed
-            source: Paths.absolutePath(Config.paths.sessionGif)
+            // The session menu stays loaded once closed, so only keep the gif open and decoded while it shows
+            source: visible ? Paths.absolutePath(Config.paths.sessionGif) : ""
             fillMode: AnimatedImage.PreserveAspectFit
         }
     }
@@ -101,8 +101,7 @@ Column {
             // The panel stays loaded while hidden and can keep focus, so ignore stray keys then
             if (!root.screenState.session)
                 return;
-            if (!SessionManager.exec(command))
-                Quickshell.execDetached(command);
+            Exec.run(command);
         }
 
         implicitWidth: Tokens.sizes.session.button

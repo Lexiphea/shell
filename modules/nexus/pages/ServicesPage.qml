@@ -78,7 +78,7 @@ PageBase {
             icon: "notifications"
             text: Tr.tr("Notifications")
             subtext: Tr.tr("Notifications, toasts, timeouts")
-            onClicked: root.nState.openSubPage(1)
+            onClicked: root.nState.openSubPage("notifications")
         }
 
         // Polling
@@ -134,6 +134,14 @@ PageBase {
             onSelected: item => Lyrics.preferredBackend = root.lyricsItems.indexOf(item)
         }
 
+        TextFieldRow {
+            label: Tr.tr("Lyrics folder")
+            icon: "lyrics"
+            supportingText: Tr.tr("Where the local backend looks for .lrc files")
+            value: GlobalConfig.paths.lyricsDir
+            onEdited: text => GlobalConfig.paths.lyricsDir = text.trim()
+        }
+
         SelectRow {
             last: true
             label: Tr.tr("Default player")
@@ -143,6 +151,28 @@ PageBase {
             fallbackIcon: "music_note"
             fallbackText: GlobalConfig.services.defaultPlayer || Tr.trCtx("Auto", "default media player")
             onSelected: item => GlobalConfig.services.defaultPlayer = item.text
+        }
+
+        SectionHeader {
+            text: Tr.tr("Player names")
+        }
+
+        ObjectListEditor {
+            list: GlobalConfig.services.playerAliases
+            // TRANSLATORS: identity is the name a media player reports about itself
+            fields: [
+                {
+                    key: "from",
+                    label: Tr.tr("Player identity"),
+                    icon: "music_note"
+                },
+                {
+                    key: "to",
+                    label: Tr.tr("Shown as"),
+                    icon: "label"
+                }
+            ]
+            addLabel: Tr.tr("Rename a player")
         }
 
         // Input increments
@@ -157,7 +187,6 @@ PageBase {
             value: Math.round(GlobalConfig.services.audioIncrement * 100)
             from: 1
             to: 50
-            stepSize: 1
             onMoved: v => GlobalConfig.services.audioIncrement = v / 100
         }
 
@@ -167,7 +196,6 @@ PageBase {
             value: Math.round(GlobalConfig.services.brightnessIncrement * 100)
             from: 1
             to: 50
-            stepSize: 1
             onMoved: v => GlobalConfig.services.brightnessIncrement = v / 100
         }
 

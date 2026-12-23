@@ -71,6 +71,7 @@ ClipRect {
 
     color: Colours.tPalette.m3surfaceContainer
     radius: Tokens.rounding.full
+    masked: root.onSpecial || root.blur > 0 || specialLoader.active || heightAnim.running || ((activeIndicatorLoader.item as ActiveIndicator)?.animating ?? false)
 
     Item {
         anchors.fill: parent
@@ -156,6 +157,8 @@ ClipRect {
         }
 
         Loader {
+            id: activeIndicatorLoader
+
             asynchronous: true
             anchors.left: workspaces.left
             anchors.right: workspaces.right
@@ -195,6 +198,8 @@ ClipRect {
     }
 
     Loader {
+        id: specialLoader
+
         anchors.fill: parent
 
         asynchronous: true
@@ -236,6 +241,10 @@ ClipRect {
     }
 
     Behavior on implicitHeight {
-        Anim {}
+        enabled: root.visible
+
+        Anim {
+            id: heightAnim
+        }
     }
 }

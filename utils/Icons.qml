@@ -79,6 +79,11 @@ Singleton {
             Office: "content_paste"
         })
 
+    readonly property var categoryEntries: Object.entries(categoryIcons)
+    property var _regexCache: ({})
+    property var _desktopCategoryCache: ({})
+    property int _desktopCacheGen: 0
+
     // qmlformat off
     readonly property list<string> networkIcons: [
         "signal_wifi_0_bar",
@@ -119,7 +124,13 @@ Singleton {
             return false;
 
         if (iconRule.regex) {
-            const re = new RegExp(iconRule.regex, iconRule.flags ?? "");
+            const flags = iconRule.flags ?? "";
+            const key = `${iconRule.regex}\0${flags}`;
+            let re = _regexCache[key];
+            if (!re) {
+                re = new RegExp(iconRule.regex, flags);
+                _regexCache[key] = re;
+            }
             if (re.test(name))
                 return true;
         } else if (iconRule.name === name) {
@@ -152,13 +163,22 @@ Singleton {
         if (match)
             return match;
 
-        const categories = DesktopEntries.heuristicLookup(name)?.categories;
-        if (categories)
-            for (const [key, value] of Object.entries(categoryIcons))
-                if (categories.includes(key))
-                    return value;
+        void _desktopCacheGen;
+        if (Object.prototype.hasOwnProperty.call(_desktopCategoryCache, name))
+            return _desktopCategoryCache[name] || fallback;
 
-        return fallback;
+        let resolved = "";
+        const categories = DesktopEntries.heuristicLookup(name)?.categories;
+        if (categories) {
+            for (const [key, value] of categoryEntries) {
+                if (categories.includes(key)) {
+                    resolved = value;
+                    break;
+                }
+            }
+        }
+        _desktopCategoryCache[name] = resolved;
+        return resolved || fallback;
     }
 
     /**
@@ -228,5 +248,14 @@ Singleton {
         if (charging && (level === 4 || level === 1))
             level--;
         return charging ? `battery_charging_${(level + 3) * 10}` : `battery_${level}_bar`;
+    }
+
+    Connections {
+        function onValuesChanged(): void {
+            root._desktopCategoryCache = ({});
+            root._desktopCacheGen++;
+        }
+
+        target: DesktopEntries.applications
     }
 }

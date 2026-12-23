@@ -20,6 +20,7 @@ class Config : public QQuickAttachedPropertyPropagator, public QQmlParserStatus 
     Q_PROPERTY(const caelestia::shell::config::BarConfig* bar READ bar NOTIFY sourceChanged)
     Q_PROPERTY(const caelestia::shell::config::BorderConfig* border READ border NOTIFY sourceChanged)
     Q_PROPERTY(const caelestia::shell::config::DashboardConfig* dashboard READ dashboard NOTIFY sourceChanged)
+    Q_PROPERTY(const caelestia::shell::config::FocusGlowConfig* focusGlow READ focusGlow NOTIFY sourceChanged)
     Q_PROPERTY(const caelestia::shell::config::LauncherConfig* launcher READ launcher NOTIFY sourceChanged)
     Q_PROPERTY(const caelestia::shell::config::LockConfig* lock READ lock NOTIFY sourceChanged)
     Q_PROPERTY(const caelestia::shell::config::NexusConfig* nexus READ nexus NOTIFY sourceChanged)
@@ -43,6 +44,7 @@ public:
     [[nodiscard]] const BarConfig* bar() const;
     [[nodiscard]] const BorderConfig* border() const;
     [[nodiscard]] const DashboardConfig* dashboard() const;
+    [[nodiscard]] const FocusGlowConfig* focusGlow() const;
     [[nodiscard]] const LauncherConfig* launcher() const;
     [[nodiscard]] const LockConfig* lock() const;
     [[nodiscard]] const NexusConfig* nexus() const;
