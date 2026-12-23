@@ -744,25 +744,25 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, std::v
     };
 
     auto testWithWave = [&](int gx, int gy, double cx, double cy, const ShimmerWave& wave) {
-        const double d = outsideSdf(cx - rcx, cy - rcy, hw, hh, corner);
-        if (d < 0.0 || d > 14.5)
+        const double dist = outsideSdf(cx - rcx, cy - rcy, hw, hh, corner);
+        if (dist < 0.0 || dist > 14.5)
             return;
-        const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+        const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
         const double upper = wave.amp * edgeTaper;
         if (upper <= 0.03)
             return;
         const double order = fract(static_cast<double>(gx) * kR2X + static_cast<double>(gy) * kR2Y) * 0.94 + 0.03;
         if (upper <= order)
             return;
-        if (upper * std::exp(-d * wave.invF) > order)
+        if (upper * std::exp(-dist * wave.invF) > order)
             emitDot(gx, gy, cx, cy, wave.s);
     };
 
     auto testExact = [&](int gx, int gy, double cx, double cy) {
-        const double d = outsideSdf(cx - rcx, cy - rcy, hw, hh, corner);
-        if (d < 0.0 || d > 14.5)
+        const double dist = outsideSdf(cx - rcx, cy - rcy, hw, hh, corner);
+        if (dist < 0.0 || dist > 14.5)
             return;
-        const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+        const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
         if (edgeTaper <= 0.03)
             return;
         const double order = fract(static_cast<double>(gx) * kR2X + static_cast<double>(gy) * kR2Y) * 0.94 + 0.03;
@@ -770,7 +770,7 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, std::v
             return;
         const double s = alongPerimeter(cx - rx, cy - ry, rw, rh);
         const auto wave = evalWave(s, time, falloff);
-        if (wave.amp * std::exp(-d * wave.invF) * edgeTaper > order)
+        if (wave.amp * std::exp(-dist * wave.invF) * edgeTaper > order)
             emitDot(gx, gy, cx, cy, s);
     };
 
@@ -817,18 +817,18 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, std::v
             const auto colWave = stepper.eval();
             const double stepDecay = fastExpSmall(-cell * colWave.invF);
             double cy = cy0;
-            double d = d0;
+            double dist = d0;
             double decay = halfCell ? std::sqrt(stepDecay) : fastExpSmall(-d0 * colWave.invF);
             double r2 = r2Col;
-            for (int gy = topOutMax; gy >= minGy && d <= 14.5; --gy) {
-                const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+            for (int gy = topOutMax; gy >= minGy && dist <= 14.5; --gy) {
+                const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
                 const double tone = colWave.amp * decay * edgeTaper;
                 if (tone <= 0.03)
                     break;
                 if (tone > r2 * 0.94 + 0.03)
                     emitDot(gx, gy, cx, cy, colWave.s);
                 cy -= cell;
-                d += cell;
+                dist += cell;
                 decay *= stepDecay;
                 r2 -= kR2Y;
                 if (r2 < 0.0)
@@ -884,18 +884,18 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, std::v
                     const auto rightWave = stepper.eval();
                     const double stepDecay = fastExpSmall(-cell * rightWave.invF);
                     double cx = cx0;
-                    double d = d0;
+                    double dist = d0;
                     double decay = halfCell ? std::sqrt(stepDecay) : fastExpSmall(-d0 * rightWave.invF);
                     double r2 = r2Row;
-                    for (int gx = rightOutMin; gx <= maxGx && d <= 14.5; ++gx) {
-                        const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                    for (int gx = rightOutMin; gx <= maxGx && dist <= 14.5; ++gx) {
+                        const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
                         const double tone = rightWave.amp * decay * edgeTaper;
                         if (tone <= 0.03)
                             break;
                         if (tone > r2 * 0.94 + 0.03)
                             emitDot(gx, gy, cx, cy, rightWave.s);
                         cx += cell;
-                        d += cell;
+                        dist += cell;
                         decay *= stepDecay;
                         r2 += kR2X;
                         if (r2 >= 1.0)
@@ -949,18 +949,18 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, std::v
                 const auto colWave = stepper.eval();
                 const double stepDecay = fastExpSmall(-cell * colWave.invF);
                 double cy = cy0;
-                double d = d0;
+                double dist = d0;
                 double decay = halfCell ? std::sqrt(stepDecay) : fastExpSmall(-d0 * colWave.invF);
                 double r2 = r2Col;
-                for (int gy = botOutMin; gy <= maxGy && d <= 14.5; ++gy) {
-                    const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                for (int gy = botOutMin; gy <= maxGy && dist <= 14.5; ++gy) {
+                    const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
                     const double tone = colWave.amp * decay * edgeTaper;
                     if (tone <= 0.03)
                         break;
                     if (tone > r2 * 0.94 + 0.03)
                         emitDot(gx, gy, cx, cy, colWave.s);
                     cy += cell;
-                    d += cell;
+                    dist += cell;
                     decay *= stepDecay;
                     r2 += kR2Y;
                     if (r2 >= 1.0)
@@ -1015,18 +1015,18 @@ void FocusGlowParticles::sampleRingCells(const QRectF& rect, double time, std::v
                     const auto leftWave = stepper.eval();
                     const double stepDecay = fastExpSmall(-cell * leftWave.invF);
                     double cx = cx0;
-                    double d = d0;
+                    double dist = d0;
                     double decay = halfCell ? std::sqrt(stepDecay) : fastExpSmall(-d0 * leftWave.invF);
                     double r2 = r2Row;
-                    for (int gx = leftOutMax; gx >= minGx && d <= 14.5; --gx) {
-                        const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                    for (int gx = leftOutMax; gx >= minGx && dist <= 14.5; --gx) {
+                        const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
                         const double tone = leftWave.amp * decay * edgeTaper;
                         if (tone <= 0.03)
                             break;
                         if (tone > r2 * 0.94 + 0.03)
                             emitDot(gx, gy, cx, cy, leftWave.s);
                         cx -= cell;
-                        d += cell;
+                        dist += cell;
                         decay *= stepDecay;
                         r2 -= kR2X;
                         if (r2 < 0.0)
@@ -1105,22 +1105,22 @@ void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vect
         const double py = static_cast<double>(gy) * cell + 0.5;
         const double cx = (static_cast<double>(gx) + 0.5) * cell;
         const double cy = (static_cast<double>(gy) + 0.5) * cell;
-        const double d = outsideSdf(cx - rcx, cy - rcy, hw, hh, corner);
-        if (d < 0.0 || d > 14.5)
+        const double dist = outsideSdf(cx - rcx, cy - rcy, hw, hh, corner);
+        if (dist < 0.0 || dist > 14.5)
             return;
-        const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+        const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
         if (edgeTaper <= 0.03)
             return;
         const double order = fract(static_cast<double>(gx) * kR2X + static_cast<double>(gy) * kR2Y) * 0.94 + 0.03;
         // Prune ~70% of cells that can never exceed `order` at any time t for gain <= 1.0
-        if (edgeTaper <= order || std::exp(-d * invFMax) * edgeTaper <= order)
+        if (edgeTaper <= order || std::exp(-dist * invFMax) * edgeTaper <= order)
             return;
         const double s = alongPerimeter(cx - rx, cy - ry, rw, rh);
         out.push_back(RingPointVertex{
             static_cast<float>(px),
             static_cast<float>(py),
             static_cast<float>(s),
-            static_cast<float>(d),
+            static_cast<float>(dist),
             static_cast<float>(edgeTaper),
             static_cast<float>(order),
         });
@@ -1197,19 +1197,19 @@ void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vect
     if (straightMinGx <= straightMaxGx && topOutMax >= minGy) {
         const double d0 = ry - (static_cast<double>(topOutMax) + 0.5) * cell;
         if (d0 <= 14.5) {
-            double d = d0;
+            double dist = d0;
             double decay = std::exp(-d0 * invFMax);
             double r2Start = fract(static_cast<double>(straightMinGx) * kR2X + static_cast<double>(topOutMax) * kR2Y);
             const double px0 = static_cast<double>(straightMinGx) * cell + 0.5;
             const double s0 = (static_cast<double>(straightMinGx) + 0.5) * cell - rx;
-            for (int gy = topOutMax; gy >= minGy && d <= 14.5; --gy) {
-                const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+            for (int gy = topOutMax; gy >= minGy && dist <= 14.5; --gy) {
+                const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
                 const double maxTone = decay * edgeTaper;
                 if (maxTone <= 0.03)
                     break;
                 const double r2Thresh = (maxTone - 0.03) * kInv094;
                 const float pyF = static_cast<float>(static_cast<double>(gy) * cell + 0.5);
-                const float dF = static_cast<float>(d);
+                const float dF = static_cast<float>(dist);
                 const float edgeTaperF = static_cast<float>(edgeTaper);
                 double px = px0;
                 double s = s0;
@@ -1231,7 +1231,7 @@ void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vect
                     if (r2 >= 1.0)
                         r2 -= 1.0;
                 }
-                d += cell;
+                dist += cell;
                 decay *= stepDecay;
                 r2Start -= kR2Y;
                 if (r2Start < 0.0)
@@ -1250,18 +1250,18 @@ void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vect
         if (leftOutMax >= minGx) {
             const double d0 = rx - (static_cast<double>(leftOutMax) + 0.5) * cell;
             if (d0 <= 14.5) {
-                double d = d0;
+                double dist = d0;
                 double decay = std::exp(-d0 * invFMax);
                 double r2Start = fract(static_cast<double>(leftOutMax) * kR2X + static_cast<double>(midStartY) * kR2Y);
                 const double s0 = 2.0 * (rw + rh) - (cy0 - ry);
-                for (int gx = leftOutMax; gx >= minGx && d <= 14.5; --gx) {
-                    const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                for (int gx = leftOutMax; gx >= minGx && dist <= 14.5; --gx) {
+                    const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
                     const double maxTone = decay * edgeTaper;
                     if (maxTone <= 0.03)
                         break;
                     const double r2Thresh = (maxTone - 0.03) * kInv094;
                     const float pxF = static_cast<float>(static_cast<double>(gx) * cell + 0.5);
-                    const float dF = static_cast<float>(d);
+                    const float dF = static_cast<float>(dist);
                     const float edgeTaperF = static_cast<float>(edgeTaper);
                     double py = py0;
                     double s = s0;
@@ -1283,7 +1283,7 @@ void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vect
                         if (r2 >= 1.0)
                             r2 -= 1.0;
                     }
-                    d += cell;
+                    dist += cell;
                     decay *= stepDecay;
                     r2Start -= kR2X;
                     if (r2Start < 0.0)
@@ -1295,18 +1295,18 @@ void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vect
         if (rightOutMin <= maxGx) {
             const double d0 = (static_cast<double>(rightOutMin) + 0.5) * cell - rRight;
             if (d0 <= 14.5) {
-                double d = d0;
+                double dist = d0;
                 double decay = std::exp(-d0 * invFMax);
                 double r2Start = fract(static_cast<double>(rightOutMin) * kR2X + static_cast<double>(midStartY) * kR2Y);
                 const double s0 = rw + (cy0 - ry);
-                for (int gx = rightOutMin; gx <= maxGx && d <= 14.5; ++gx) {
-                    const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+                for (int gx = rightOutMin; gx <= maxGx && dist <= 14.5; ++gx) {
+                    const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
                     const double maxTone = decay * edgeTaper;
                     if (maxTone <= 0.03)
                         break;
                     const double r2Thresh = (maxTone - 0.03) * kInv094;
                     const float pxF = static_cast<float>(static_cast<double>(gx) * cell + 0.5);
-                    const float dF = static_cast<float>(d);
+                    const float dF = static_cast<float>(dist);
                     const float edgeTaperF = static_cast<float>(edgeTaper);
                     double py = py0;
                     double s = s0;
@@ -1328,7 +1328,7 @@ void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vect
                         if (r2 >= 1.0)
                             r2 -= 1.0;
                     }
-                    d += cell;
+                    dist += cell;
                     decay *= stepDecay;
                     r2Start += kR2X;
                     if (r2Start >= 1.0)
@@ -1349,19 +1349,19 @@ void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vect
     if (straightMinGx <= straightMaxGx && botOutMin <= maxGy) {
         const double d0 = (static_cast<double>(botOutMin) + 0.5) * cell - rBottom;
         if (d0 <= 14.5) {
-            double d = d0;
+            double dist = d0;
             double decay = std::exp(-d0 * invFMax);
             double r2Start = fract(static_cast<double>(straightMinGx) * kR2X + static_cast<double>(botOutMin) * kR2Y);
             const double px0 = static_cast<double>(straightMinGx) * cell + 0.5;
             const double s0 = 2.0 * rw + rh - ((static_cast<double>(straightMinGx) + 0.5) * cell - rx);
-            for (int gy = botOutMin; gy <= maxGy && d <= 14.5; ++gy) {
-                const double edgeTaper = d <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, d);
+            for (int gy = botOutMin; gy <= maxGy && dist <= 14.5; ++gy) {
+                const double edgeTaper = dist <= 9.5 ? 1.0 : smoothstep(14.5, 9.5, dist);
                 const double maxTone = decay * edgeTaper;
                 if (maxTone <= 0.03)
                     break;
                 const double r2Thresh = (maxTone - 0.03) * kInv094;
                 const float pyF = static_cast<float>(static_cast<double>(gy) * cell + 0.5);
-                const float dF = static_cast<float>(d);
+                const float dF = static_cast<float>(dist);
                 const float edgeTaperF = static_cast<float>(edgeTaper);
                 double px = px0;
                 double s = s0;
@@ -1383,7 +1383,7 @@ void FocusGlowParticles::buildRingPointCells(float viewW, float viewH, std::vect
                     if (r2 >= 1.0)
                         r2 -= 1.0;
                 }
-                d += cell;
+                dist += cell;
                 decay *= stepDecay;
                 r2Start += kR2Y;
                 if (r2Start >= 1.0)
@@ -1661,16 +1661,16 @@ void FocusGlowParticles::startTransition(
         sampleRingCells(fromRect, startT, m_fromDots);
         if (m_sources.capacity() < m_fromDots.size())
             m_sources.reserve(m_fromDots.size());
-        for (const auto& d : m_fromDots) {
-            const double dnx = static_cast<double>(apartX ? (1.0f - d.nx) : d.nx);
-            const double dny = static_cast<double>(apartY ? (1.0f - d.ny) : d.ny);
+        for (const auto& dot : m_fromDots) {
+            const double dnx = static_cast<double>(apartX ? (1.0f - dot.nx) : dot.nx);
+            const double dny = static_cast<double>(apartY ? (1.0f - dot.ny) : dot.ny);
             const double mappedS =
                 alongPerimeter(dnx * toRect.width(), dny * toRect.height(), toRect.width(), toRect.height());
-            const float edgeMidX = 1.0f - std::abs(2.0f * d.nx - 1.0f);
-            const float edgeMidY = 1.0f - std::abs(2.0f * d.ny - 1.0f);
+            const float edgeMidX = 1.0f - std::abs(2.0f * dot.nx - 1.0f);
+            const float edgeMidY = 1.0f - std::abs(2.0f * dot.ny - 1.0f);
             const float ec = std::max(edgeMidX, edgeMidY);
             m_sources.push_back(
-                SourceEntry{ d.x, d.y, 0.0f, 0.0f, static_cast<float>(mappedS * invToPerim), d.ny - 0.5f, ec });
+                SourceEntry{ dot.x, dot.y, 0.0f, 0.0f, static_cast<float>(mappedS * invToPerim), dot.ny - 0.5f, ec });
         }
     }
 
@@ -2202,12 +2202,12 @@ QSGNode* FocusGlowParticles::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDa
         m_lastVertexDots = visibleCount;
     }
     auto* v = static_cast<DotVertex*>(pGeom->vertexData());
-    for (const auto& d : m_stagedDots) {
-        const float x0 = d.x;
-        const float y0 = d.y;
+    for (const auto& dot : m_stagedDots) {
+        const float x0 = dot.x;
+        const float y0 = dot.y;
         const float x1 = x0 + sz;
         const float y1 = y0 + sz;
-        const float a = d.alpha;
+        const float a = dot.alpha;
 
         *v++ = DotVertex{ x0, y0, a };
         *v++ = DotVertex{ x1, y0, a };

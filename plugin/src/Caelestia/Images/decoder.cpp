@@ -257,6 +257,10 @@ DecodeResult decodeWithQt(const QString& path, const std::function<QSize(QSize)>
     return { .image = image, .error = {} };
 }
 
+struct FileCloser {
+    void operator()(std::FILE* file) const { std::fclose(file); }
+};
+
 } // namespace
 
 DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mode, std::stop_token stop) {
@@ -269,8 +273,7 @@ DecodeResult decodeImage(const QString& path, QSize size, Qt::AspectRatioMode mo
 
     // Stream the compressed file into both decoders. This keeps gallery bursts from holding all the
     // originals in memory, and progressive thumbnails stop reading as soon as they have the DC scans.
-    const std::unique_ptr<std::FILE, decltype(&std::fclose)> file(
-        std::fopen(QFile::encodeName(path).constData(), "rbe"), &std::fclose);
+    const std::unique_ptr<std::FILE, FileCloser> file(std::fopen(QFile::encodeName(path).constData(), "rbe"));
     if (!file)
         return decodeWithQt(path, targetFor);
 

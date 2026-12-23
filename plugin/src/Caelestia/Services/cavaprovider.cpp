@@ -6,6 +6,7 @@
 #include <qstandardpaths.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 
 #include "audiocollector.hpp"
@@ -62,7 +63,7 @@ void CavaProcessor::process() {
     const bool settled = m_values.size() == m_bars && std::ranges::all_of(m_values, [](double value) {
         return value < 1e-3;
     }) && std::all_of(m_in, m_in + count, [](double sample) {
-        return sample == 0.0;
+        return std::fpclassify(sample) == FP_ZERO;
     });
     setIdle(settled);
     if (settled) {
