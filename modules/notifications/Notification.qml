@@ -136,14 +136,16 @@ StyledRect {
 
                     Image {
                         anchors.fill: parent
-                        source: Qt.resolvedUrl(root.modelData.image)
+                        source: {
+                            asynchronous = !root.modelData.image.startsWith("image://icon/"); // Set before loading, as icons aren't thread safe
+                            return Qt.resolvedUrl(root.modelData.image);
+                        }
                         fillMode: Image.PreserveAspectCrop
                         sourceSize: {
                             const size = TokenConfig.sizes.notifs.image * ((QsWindow.window as QsWindow)?.devicePixelRatio ?? 1);
                             return Qt.size(size, size);
                         }
                         cache: false
-                        asynchronous: true
                     }
                 }
             }
