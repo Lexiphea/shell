@@ -61,14 +61,16 @@ StyledRect {
                 id: imageComp
 
                 Image {
-                    source: Qt.resolvedUrl(root.image)
+                    source: {
+                        asynchronous = !root.image.startsWith("image://icon/"); // Set before loading, as icons aren't thread safe
+                        return Qt.resolvedUrl(root.image);
+                    }
                     fillMode: Image.PreserveAspectCrop
                     sourceSize: {
                         const size = TokenConfig.sizes.notifs.image * ((QsWindow.window as QsWindow)?.devicePixelRatio ?? 1);
                         return Qt.size(size, size);
                     }
                     cache: false
-                    asynchronous: !root.image.startsWith("image://icon/") // Icons aren't thread safe
                     width: TokenConfig.sizes.notifs.image
                     height: TokenConfig.sizes.notifs.image
                 }
