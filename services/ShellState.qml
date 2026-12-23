@@ -13,7 +13,6 @@ Singleton {
 
     // Keep the GUI thread's cache warm until the last drawer on any screen closes.
     readonly property bool panelsActive: states.instances.some(s => s.dashboard || s.launcher || s.sidebar)
-    onPanelsActiveChanged: CUtils.setPanelsActive(panelsActive)
 
     function anySidebarOpen(): bool {
         return states.instances.some(s => s.sidebar);
@@ -60,6 +59,8 @@ Singleton {
                 return c;
         return null;
     }
+
+    onPanelsActiveChanged: CUtils.setPanelsActive(panelsActive)
 
     onLockedChanged: {
         if (!locked)

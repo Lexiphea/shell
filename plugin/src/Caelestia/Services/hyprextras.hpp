@@ -52,7 +52,8 @@ class HyprExtras : public QObject {
     Q_MOC_INCLUDE("hyprdevices.hpp")
 
     Q_PROPERTY(QVariantHash options READ options NOTIFY optionsChanged)
-    Q_PROPERTY(caelestia::shell::services::hypr::HyprActiveWindow activeWindow READ activeWindow NOTIFY activeWindowChanged)
+    Q_PROPERTY(
+        caelestia::shell::services::hypr::HyprActiveWindow activeWindow READ activeWindow NOTIFY activeWindowChanged)
     Q_PROPERTY(caelestia::shell::services::hypr::HyprDevices* devices READ devices CONSTANT)
     Q_PROPERTY(bool usingLua MEMBER m_usingLua NOTIFY usingLuaChanged)
 

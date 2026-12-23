@@ -34,9 +34,7 @@ struct ParsedWindow {
     double width = 0.0;
     double height = 0.0;
 
-    [[nodiscard]] bool isValid() const {
-        return hasAt && hasSize && !address.isEmpty();
-    }
+    [[nodiscard]] bool isValid() const { return hasAt && hasSize && !address.isEmpty(); }
 };
 
 enum class ObjectScanResult {
@@ -405,8 +403,8 @@ HyprExtras::HyprExtras(QObject* parent)
         m_activeWindowBuf.append(m_activeWindowSocket->readAll());
         finishActiveWindowRequest(!m_activeWindowBuf.isEmpty());
     });
-    QObject::connect(m_activeWindowSocket, &QLocalSocket::errorOccurred, this,
-        [this](QLocalSocket::LocalSocketError err) {
+    QObject::connect(
+        m_activeWindowSocket, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError err) {
             if (err == QLocalSocket::PeerClosedError)
                 return;
             if (!m_activeWindowInFlight)
@@ -432,8 +430,8 @@ HyprExtras::HyprExtras(QObject* parent)
         m_clientQueryBuf.append(m_clientQuerySocket->readAll());
         finishClientQuery(!m_clientQueryBuf.isEmpty());
     });
-    QObject::connect(m_clientQuerySocket, &QLocalSocket::errorOccurred, this,
-        [this](QLocalSocket::LocalSocketError err) {
+    QObject::connect(
+        m_clientQuerySocket, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError err) {
             if (err == QLocalSocket::PeerClosedError)
                 return;
             if (!m_clientQueryInFlight)
@@ -582,7 +580,8 @@ void HyprExtras::finishActiveWindowRequest(bool success) {
         m_lastActiveWindowRaw = m_activeWindowBuf;
         JsonWindowScanner scanner(m_activeWindowBuf.constData(), m_activeWindowBuf.size());
         ParsedWindow parsed;
-        if (scanner.parseWindowObject(parsed) == ObjectScanResult::Matched && !matchesActiveWindow(m_activeWindow, parsed)) {
+        if (scanner.parseWindowObject(parsed) == ObjectScanResult::Matched &&
+            !matchesActiveWindow(m_activeWindow, parsed)) {
             m_activeWindow = toActiveWindow(parsed);
             emit activeWindowChanged();
         }

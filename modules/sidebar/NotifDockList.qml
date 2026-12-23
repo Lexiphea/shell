@@ -29,12 +29,6 @@ LazyListView {
             keepWarm.restart();
     }
 
-    Timer {
-        id: keepWarm
-
-        interval: 10000
-    }
-
     onViewportAdjustNeeded: d => {
         if (contentYAnim.running)
             contentYAnim.complete();
@@ -161,5 +155,11 @@ LazyListView {
 
         target: root.container
         property: "contentY"
+    }
+
+    Timer {
+        id: keepWarm
+
+        interval: 10000
     }
 }

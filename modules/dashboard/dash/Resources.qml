@@ -64,6 +64,7 @@ Item {
         Behavior on clampedVal {
             // Skip the animation when the tip moves less than one physical pixel.
             enabled: Math.abs(targetValue - res.clampedVal) * res.arcRadius * res.sweepAngle * Math.PI / 180 * res.Screen.devicePixelRatio >= 1
+
             Anim {}
         }
 
