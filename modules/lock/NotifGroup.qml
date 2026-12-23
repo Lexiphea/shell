@@ -68,7 +68,7 @@ StyledRect {
                         return Qt.size(size, size);
                     }
                     cache: false
-                    asynchronous: true
+                    asynchronous: !root.image.startsWith("image://icon/") // Icons aren't thread safe
                     width: TokenConfig.sizes.notifs.image
                     height: TokenConfig.sizes.notifs.image
                 }

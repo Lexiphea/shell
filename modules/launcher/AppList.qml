@@ -118,9 +118,19 @@ StyledListView {
         id: calcEntry
     }
 
-    // Loads every app icon at the row size up front once per unique icon size, so a new result doesn't stall typing
+    // Loads every app icon at the row size up front once per unique icon size, so a new result doesn't stall typing.
+    // Not asynchronous, as Qt's icon cache isn't thread safe and crashes. One at a time instead, to not freeze the shell
     Loader {
+        id: preload
+
         readonly property int preloadSize: Math.round((Tokens.sizes.launcher.itemHeight - Tokens.padding.small * 2) * 0.8)
+        property int iconSize
+        property int loaded
+
+        onPreloadSizeChanged: {
+            loaded = 0; // Before the new size, so the icons don't all reload at once
+            iconSize = preloadSize;
+        }
 
         active: Apps.isIconPreloadOwner(preloadSize, root)
         Component.onDestruction: Apps.releaseIconPreloadOwner(preloadSize, root)
@@ -130,12 +140,20 @@ StyledListView {
 
             IconImage {
                 required property DesktopEntry modelData
+                required property int index
+                readonly property bool load: index < preload.loaded
 
                 visible: false
-                asynchronous: true
-                implicitSize: (Tokens.sizes.launcher.itemHeight - Tokens.padding.small * 2) * 0.8
-                source: Quickshell.iconPath(modelData.icon, "image-missing")
+                implicitSize: preload.iconSize
+                source: load ? Quickshell.iconPath(modelData.icon, "image-missing") : ""
             }
+        }
+
+        Timer {
+            running: preload.active && preload.loaded < DesktopEntries.applications.values.length
+            repeat: true
+            interval: 16
+            onTriggered: preload.loaded++
         }
     }
 

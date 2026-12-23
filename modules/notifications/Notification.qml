@@ -143,7 +143,7 @@ StyledRect {
                             return Qt.size(size, size);
                         }
                         cache: false
-                        asynchronous: true
+                        asynchronous: !root.modelData.image.startsWith("image://icon/") // Icons aren't thread safe
                     }
                 }
             }
